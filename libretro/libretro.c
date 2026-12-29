@@ -1094,6 +1094,12 @@ static void update_variables(bool startup)
           {
              plugin_connect_rdp_api(RDP_PLUGIN_PARALLEL);
           }
+#ifdef HAVE_GLIDE64
+          else if (!strcmp(var.value, "glide64"))
+          {
+             plugin_connect_rdp_api(RDP_PLUGIN_GLIDE64);
+          }
+#endif
        }
        else
        {
@@ -1959,7 +1965,7 @@ static void format_saved_memory(void)
 
 void context_reset(void)
 {
-    if(current_rdp_type == RDP_PLUGIN_GLIDEN64)
+    if(RDP_PLUGIN_IS_GL(current_rdp_type))
     {
        log_cb(RETRO_LOG_DEBUG, CORE_NAME ": context_reset()\n");
        glsm_ctl(GLSM_CTL_STATE_CONTEXT_RESET, NULL);
@@ -1984,7 +1990,7 @@ void context_reset(void)
 
 static void context_destroy(void)
 {
-    if(current_rdp_type == RDP_PLUGIN_GLIDEN64)
+    if(RDP_PLUGIN_IS_GL(current_rdp_type))
     {
        glsm_ctl(GLSM_CTL_STATE_CONTEXT_DESTROY, NULL);
     }
@@ -2129,7 +2135,7 @@ bool retro_load_game(const struct retro_game_info *game)
     params.stencil               = false;
 
     params.framebuffer_lock      = context_framebuffer_lock;
-    if (current_rdp_type == RDP_PLUGIN_GLIDEN64 && !glsm_ctl(GLSM_CTL_STATE_CONTEXT_INIT, &params))
+    if (RDP_PLUGIN_IS_GL(current_rdp_type) && !glsm_ctl(GLSM_CTL_STATE_CONTEXT_INIT, &params))
     {
         if (log_cb)
             log_cb(RETRO_LOG_ERROR, CORE_NAME ": libretro frontend doesn't have OpenGL support\n");
@@ -2162,7 +2168,7 @@ bool retro_load_game(const struct retro_game_info *game)
     if (!emu_step_load_data())
         return false;
 
-    if(current_rdp_type == RDP_PLUGIN_GLIDEN64 || current_rdp_type == RDP_PLUGIN_PARALLEL)
+    if(RDP_PLUGIN_IS_GL(current_rdp_type) || current_rdp_type == RDP_PLUGIN_PARALLEL)
     {
        first_context_reset = true;
     }
@@ -2248,7 +2254,7 @@ void retro_run (void)
     if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
        update_variables(false);
 
-    if(current_rdp_type == RDP_PLUGIN_GLIDEN64)
+    if(RDP_PLUGIN_IS_GL(current_rdp_type))
     {
        if(EnableThreadedRenderer)
        {
@@ -2302,14 +2308,14 @@ void retro_run (void)
        }
     }
 
-    if(current_rdp_type == RDP_PLUGIN_GLIDEN64)
+    if(RDP_PLUGIN_IS_GL(current_rdp_type))
     {
        glsm_ctl(GLSM_CTL_STATE_UNBIND, NULL);
     }
     
     if (libretro_swap_buffer)
     {
-       if(current_rdp_type == RDP_PLUGIN_GLIDEN64)
+       if(RDP_PLUGIN_IS_GL(current_rdp_type))
        {
           video_cb(RETRO_HW_FRAME_BUFFER_VALID, retro_screen_width, retro_screen_height, 0);
        }
@@ -2604,7 +2610,7 @@ bool retro_serialize(void *data, size_t size)
          return false;
       }
       retro_savestate_result = 0;
-      if (current_rdp_type == RDP_PLUGIN_GLIDEN64)
+      if (RDP_PLUGIN_IS_GL(current_rdp_type))
          glsm_ctl(GLSM_CTL_STATE_BIND, NULL);
       hle_ctx = ra_hle_context();
       const bool rb = !same && rb_context();
@@ -2643,7 +2649,7 @@ bool retro_serialize(void *data, size_t size)
       if (ok && rb)
          rb_side_save(savestates_ra_gen);
       savestates_ra_gen = 0;
-      if (current_rdp_type == RDP_PLUGIN_GLIDEN64)
+      if (RDP_PLUGIN_IS_GL(current_rdp_type))
          glsm_ctl(GLSM_CTL_STATE_UNBIND, NULL);
       retro_savestate_complete = true;
       return ok;
@@ -2655,7 +2661,7 @@ job:
 
    savestates_set_job(savestates_job_save, savestates_type_m64p, data);
 
-   if (current_rdp_type == RDP_PLUGIN_GLIDEN64)
+   if (RDP_PLUGIN_IS_GL(current_rdp_type))
    {
       if(EnableThreadedRenderer)
       {
@@ -2670,7 +2676,7 @@ job:
       co_switch(game_thread);
    }
 
-   if (current_rdp_type == RDP_PLUGIN_GLIDEN64)
+   if (RDP_PLUGIN_IS_GL(current_rdp_type))
    {
       glsm_ctl(GLSM_CTL_STATE_UNBIND, NULL);
    }
@@ -2703,7 +2709,7 @@ bool retro_unserialize(const void *data, size_t size)
    {
       int ret;
       uint32_t gen;
-      if (current_rdp_type == RDP_PLUGIN_GLIDEN64)
+      if (RDP_PLUGIN_IS_GL(current_rdp_type))
          glsm_ctl(GLSM_CTL_STATE_BIND, NULL);
       savestates_ra_context = ra_same_instance() ? 1 + ra_cow_allowed() : rb_context() ? rb_ra_context() : 0;
       ret = savestates_load_m64p(&g_dev, data);
@@ -2732,7 +2738,7 @@ bool retro_unserialize(const void *data, size_t size)
          if (gen && ra_side.valid && ra_side.gen == gen && ra_same_instance())
             parallel_ra_state(1);
       }
-      if (current_rdp_type == RDP_PLUGIN_GLIDEN64)
+      if (RDP_PLUGIN_IS_GL(current_rdp_type))
          glsm_ctl(GLSM_CTL_STATE_UNBIND, NULL);
       retro_savestate_complete = true;
       retro_savestate_result = ret;
@@ -2744,7 +2750,7 @@ bool retro_unserialize(const void *data, size_t size)
 
    savestates_set_job(savestates_job_load, savestates_type_m64p, data);
 
-   if (current_rdp_type == RDP_PLUGIN_GLIDEN64)
+   if (RDP_PLUGIN_IS_GL(current_rdp_type))
    {
       if(EnableThreadedRenderer)
       {
@@ -2759,7 +2765,7 @@ bool retro_unserialize(const void *data, size_t size)
       co_switch(game_thread);
    }
 
-   if (current_rdp_type == RDP_PLUGIN_GLIDEN64)
+   if (RDP_PLUGIN_IS_GL(current_rdp_type))
    {
       glsm_ctl(GLSM_CTL_STATE_UNBIND, NULL);
    }

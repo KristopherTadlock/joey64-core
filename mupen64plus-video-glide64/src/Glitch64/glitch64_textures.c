@@ -1,0 +1,356 @@
+#include "../../g64_port.h"
+/*
+* Glide64 - Glide video plugin for Nintendo 64 emulators.
+* Copyright (c) 2002  Dave2001
+* Copyright (c) 2003-2009  Sergey 'Gonetz' Lipski
+*
+* This program is free software; you can redistribute it and/or modify
+* it under the terms of the GNU General Public License as published by
+* the Free Software Foundation; either version 2 of the License, or
+* any later version.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License for more details.
+*
+* You should have received a copy of the GNU General Public License
+* along with this program; if not, write to the Free Software
+* Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+*/
+
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include "glide.h"
+#include "glitchmain.h"
+#include "glitch64_vk.h"
+
+#ifdef __APPLE__
+#define GL_LUMINANCE8 0x8040
+#define GL_INTENSITY8 0x804b
+#define GL_LUMINANCE 0x1909
+#define GL_LUMINANCE8_ALPHA8 0x8045
+#endif
+
+/* Napalm extensions to GrTextureFormat_t */
+#define GR_TEXFMT_ARGB_8888               0x12
+#define GR_TEXFMT_YUYV_422                0x13
+#define GR_TEXFMT_UYVY_422                0x14
+#define GR_TEXFMT_AYUV_444                0x15
+#define GR_TEXTFMT_RGB_888                0xFF
+
+int packed_pixels_support = -1;
+
+#ifndef GL_TEXTURE_MAX_ANISOTROPY_EXT
+#define GL_TEXTURE_MAX_ANISOTROPY_EXT 0x84FE
+#endif
+
+int tex_width[2], tex_height[2];
+int tex_exactWidth[2],tex_exactHeight[2];
+int three_point_filter[2];
+
+static int min_filter[2] = { GL_NEAREST, GL_NEAREST },
+mag_filter[2] = { GL_NEAREST, GL_NEAREST },
+wrap_s[2] = { GL_REPEAT, GL_REPEAT },
+wrap_t[2] = { GL_REPEAT, GL_REPEAT };
+
+unsigned char *filter(unsigned char *source, int width, int height, int *width2, int *height2);
+
+/* a texture name for each slot, made with the window: a download
+ * respecifies the slot's texture, nothing is made or deleted mid-game */
+static GLuint tex_names[GLITCH64_TEX_SLOTS];
+
+void init_textures(void)
+{
+   glGenTextures(GLITCH64_TEX_SLOTS, tex_names);
+}
+
+void free_textures(void)
+{
+   glDeleteTextures(GLITCH64_TEX_SLOTS, tex_names);
+   memset(tex_names, 0, sizeof(tex_names));
+}
+
+uint32_t grTexCalcMemRequired(int width, int height, int32_t fmt)
+{
+   switch(fmt)
+   {
+      case GR_TEXFMT_ALPHA_8:
+      case GR_TEXFMT_INTENSITY_8: // I8 support - H.Morii
+      case GR_TEXFMT_ALPHA_INTENSITY_44:
+         return width*height;
+      case GR_TEXFMT_ARGB_1555:
+      case GR_TEXFMT_ARGB_4444:
+      case GR_TEXFMT_ALPHA_INTENSITY_88:
+      case GR_TEXFMT_RGB_565:
+         return (width*height)<<1;
+      case GR_TEXFMT_ARGB_8888:
+         return (width*height)<<2;
+   }
+
+   return 0;
+}
+
+/* The texels of a tex_w x tex_h texture in info->data, converted in place
+ * where GL cannot take them as they are. A conversion that widens texels
+ * runs from the last texel down, so that none is overwritten before it is
+ * read; the buffer has room for the widest. */
+static int grTexFormat2GLPackedFmt(GrTexInfo *info, int fmt, unsigned tex_w, unsigned tex_h,
+      int * gltexfmt, int * glpixfmt, int * glpackfmt)
+{
+   int factor        = -1;
+   const unsigned size_tex = tex_w * tex_h;
+   unsigned n;
+
+   if (fmt == GR_TEXFMT_ALPHA_INTENSITY_44)
+   {
+      uint16_t *texture_ptr = (uint16_t*)info->data;
+      const uint8_t *texture_ptr8 = (const uint8_t*)info->data;
+      //FIXME - still CPU software color conversion
+      for (n = size_tex; n--; )
+      {
+         uint16_t texel = (uint16_t)texture_ptr8[n];
+         // Replicate glide's ALPHA_INTENSITY_44 to match gl's LUMINANCE_ALPHA
+         texel = (texel & 0x00F0) << 4 | (texel & 0x000F);
+         texture_ptr[n] = (texel << 4) | texel;
+      }
+      factor = 1;
+      *gltexfmt = GL_LUMINANCE_ALPHA;
+      *glpixfmt = GL_LUMINANCE_ALPHA;
+      *glpackfmt = GL_UNSIGNED_BYTE;
+   }
+#ifndef HAVE_OPENGLES
+   else if (packed_pixels_support)
+   {
+      switch(fmt)
+      {
+         case GR_TEXFMT_ALPHA_8:
+            factor = 1;
+            *gltexfmt = GL_INTENSITY8;
+            *glpixfmt = GL_LUMINANCE;
+            *glpackfmt = GL_UNSIGNED_BYTE;
+            break;
+         case GR_TEXFMT_INTENSITY_8: // I8 support - H.Morii
+            factor = 1;
+            *gltexfmt = GL_LUMINANCE8;
+            *glpixfmt = GL_LUMINANCE;
+            *glpackfmt = GL_UNSIGNED_BYTE;
+            break;
+         case GR_TEXFMT_RGB_565:
+            factor = 2;
+            *gltexfmt = GL_RGB;
+            *glpixfmt = GL_RGB;
+            *glpackfmt = GL_UNSIGNED_SHORT_5_6_5;
+            break;
+         case GR_TEXFMT_ARGB_1555:
+            factor = 2;
+            *gltexfmt = GL_RGB5_A1;
+            *glpixfmt = GL_BGRA;
+            *glpackfmt = GL_UNSIGNED_SHORT_1_5_5_5_REV;
+            break;
+         case GR_TEXFMT_ALPHA_INTENSITY_88:
+            factor = 2;
+            *gltexfmt = GL_LUMINANCE8_ALPHA8;
+            *glpixfmt = GL_LUMINANCE_ALPHA;
+            *glpackfmt = GL_UNSIGNED_BYTE;
+            break;
+         case GR_TEXFMT_ARGB_4444:
+            factor = 2;
+            *gltexfmt = GL_RGBA4;
+            *glpixfmt = GL_BGRA;
+            *glpackfmt = GL_UNSIGNED_SHORT_4_4_4_4_REV;
+            break;
+         case GR_TEXFMT_ARGB_8888:
+            factor = 4;
+            *gltexfmt = GL_RGBA8;
+            *glpixfmt = GL_BGRA;
+            *glpackfmt = GL_UNSIGNED_INT_8_8_8_8_REV;
+            break;
+      }
+   }
+#endif
+   else
+   {
+      /* No BGRA, no reversed packed types (GLES): the formats GL takes as
+       * Glide lays them out go up as they are, the others are converted. */
+      switch(info->format)
+      {
+         case GR_TEXFMT_ALPHA_8:
+            for (n = size_tex; n--; )
+            {
+               uint16_t texel = (uint16_t)((uint8_t*)info->data)[n];
+
+               // Replicate glide's ALPHA_8 to match gl's LUMINANCE_ALPHA
+               // This is to make up for the lack of INTENSITY in gles
+               ((uint16_t*)info->data)[n] = texel | (texel << 8);
+            }
+            factor = 1;
+            *glpixfmt = GL_LUMINANCE_ALPHA;
+            *gltexfmt = GL_LUMINANCE_ALPHA;
+            *glpackfmt = GL_UNSIGNED_BYTE;
+            break;
+         case GR_TEXFMT_INTENSITY_8: // I8 support - H.Morii
+            factor = 1;
+            *glpixfmt = GL_LUMINANCE;
+            *gltexfmt = GL_LUMINANCE;
+            *glpackfmt = GL_UNSIGNED_BYTE;
+            break;
+         case GR_TEXFMT_RGB_565:
+            /* Glide's 565 is GL's: red in the top bits */
+            factor = 2;
+            *glpixfmt = GL_RGB;
+            *gltexfmt = GL_RGB;
+            *glpackfmt = GL_UNSIGNED_SHORT_5_6_5;
+            break;
+         case GR_TEXFMT_ARGB_1555:
+            for (n = size_tex; n--; )
+            {
+               uint16_t texel = ((uint16_t*)info->data)[n];
+
+               // Shift-rotate glide's ARGB_1555 to match gl's RGB5_A1
+               ((uint16_t*)info->data)[n] = (texel << 1) | (texel >> 15);
+            }
+            factor = 2;
+            *glpixfmt = GL_RGBA;
+            *gltexfmt = GL_RGBA;
+            *glpackfmt = GL_UNSIGNED_SHORT_5_5_5_1;
+            break;
+         case GR_TEXFMT_ALPHA_INTENSITY_88:
+            /* intensity in the low byte, alpha in the high: in memory,
+             * LUMINANCE_ALPHA's order */
+            factor = 2;
+            *glpixfmt = GL_LUMINANCE_ALPHA;
+            *gltexfmt = GL_LUMINANCE_ALPHA;
+            *glpackfmt = GL_UNSIGNED_BYTE;
+            break;
+         case GR_TEXFMT_ARGB_4444:
+            for (n = size_tex; n--; )
+            {
+               uint16_t texel = ((uint16_t*)info->data)[n];
+
+               // Rotate glide's ARGB_4444 to match gl's RGBA4
+               ((uint16_t*)info->data)[n] = (uint16_t)((texel << 4) | (texel >> 12));
+            }
+            factor = 2;
+            *glpixfmt = GL_RGBA;
+            *gltexfmt = GL_RGBA;
+            *glpackfmt = GL_UNSIGNED_SHORT_4_4_4_4;
+            break;
+         case GR_TEXFMT_ARGB_8888:
+#ifdef HAVE_OPENGLES
+            if (bgra8888_support)
+            {
+               factor = 4;
+               *gltexfmt = GL_BGRA_EXT;
+               *glpixfmt = GL_BGRA_EXT;
+               *glpackfmt = GL_UNSIGNED_BYTE;
+               break;
+            }
+#endif
+            for (n = size_tex; n--; )
+            {
+               unsigned int texel = ((unsigned int*)info->data)[n];
+               unsigned int A = texel & 0xFF000000;
+               unsigned int B = texel & 0x00FF0000;
+               unsigned int G = texel & 0x0000FF00;
+               unsigned int R = texel & 0x000000FF;
+               ((unsigned int*)info->data)[n] = A | (R << 16) | G | (B >> 16);
+            }
+            factor = 4;
+            *glpixfmt = GL_RGBA;
+            *gltexfmt = GL_RGBA;
+            *glpackfmt = GL_UNSIGNED_BYTE;
+            break;
+         default:
+            factor = 0;
+      }
+   }
+   return factor;
+}
+
+void grTexSource( int32_t tmu,
+      uint32_t      slot,
+      GrTexInfo  *info,
+      int do_download)
+{
+   GLITCH64_VK(vk_grTexSource(tmu, slot, info, do_download));
+   glitch64_flush();
+   int width, height;
+   int gltexfmt, glpixfmt, glpackfmt;
+   unsigned index = (tmu == GR_TMU1) ? 0 : 1;
+
+   glActiveTexture((tmu == GR_TMU1) ? GL_TEXTURE0 : GL_TEXTURE1);
+   if (!do_download)
+      goto grtexsource;
+
+   width = info->width;
+   height = info->height;
+
+   grTexFormat2GLPackedFmt(info, info->format, (unsigned)width, (unsigned)height,
+         &gltexfmt, &glpixfmt, &glpackfmt);
+
+   glBindTexture(GL_TEXTURE_2D, slot < GLITCH64_TEX_SLOTS ? tex_names[slot] : 0);
+
+   /* the texels are packed: a row of a narrow texture is not 4-aligned */
+   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+   glTexImage2D(GL_TEXTURE_2D, 0, gltexfmt, width, height, 0, glpixfmt, glpackfmt, info->data);
+   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+
+grtexsource:
+   /* the coordinates run to 256 along the longer side */
+   tex_width[index] = info->width >= info->height ? 256 : 256 * info->width / info->height;
+   tex_height[index] = info->height >= info->width ? 256 : 256 * info->height / info->width;
+
+   if (!do_download)
+      glBindTexture(GL_TEXTURE_2D, slot < GLITCH64_TEX_SLOTS ? tex_names[slot] : 0);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min_filter[index]);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag_filter[index]);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_s[index]);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_t[index]);
+   tex_exactWidth[index] = info->width;
+   tex_exactHeight[index] = info->height;
+   /* the sizes are uniforms: update them for the next draw */
+   need_to_compile = 1;
+}
+
+
+void grTexFilterClampMode(
+      int32_t tmu,
+      int32_t s_clampmode,
+      int32_t t_clampmode,
+      int32_t minfilter_mode,
+      int32_t magfilter_mode
+      )
+{
+   GLITCH64_VK(vk_grTexFilterClampMode(tmu, s_clampmode, t_clampmode, minfilter_mode, magfilter_mode));
+   glitch64_flush();
+   unsigned active_texindex = GL_TEXTURE1;
+   unsigned index = 1;
+
+   if (tmu == GR_TMU1)
+   {
+      index = 0;
+      active_texindex = GL_TEXTURE0;
+   }
+
+   glActiveTexture(active_texindex);
+
+   wrap_s[index] = s_clampmode;
+   wrap_t[index] = t_clampmode;
+   min_filter[index] = (minfilter_mode == GR_TEXTUREFILTER_POINT_SAMPLED) ? GL_NEAREST : GL_LINEAR;
+   mag_filter[index] = (magfilter_mode == GR_TEXTUREFILTER_POINT_SAMPLED) ? GL_NEAREST : GL_LINEAR;
+
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_s[index]);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_t[index]);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min_filter[index]);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag_filter[index]);
+
+#ifdef DISABLE_3POINT
+   three_point_filter[index] =false;
+#else
+   three_point_filter[index] = (magfilter_mode == GR_TEXTUREFILTER_3POINT_LINEAR);
+#endif
+
+   need_to_compile = 1;
+}

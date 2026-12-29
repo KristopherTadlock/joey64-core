@@ -39,8 +39,12 @@ enum rdp_plugin_type
    RDP_PLUGIN_GLIDEN64,
    RDP_PLUGIN_ANGRYLION,
    RDP_PLUGIN_PARALLEL,
+   RDP_PLUGIN_GLIDE64,
    RDP_PLUGIN_MAX
 };
+
+/* the plugins that draw with OpenGL, through glsm */
+#define RDP_PLUGIN_IS_GL(type) ((type) == RDP_PLUGIN_GLIDEN64 || (type) == RDP_PLUGIN_GLIDE64)
 
 enum rsp_plugin_type
 {

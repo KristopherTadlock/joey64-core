@@ -6,6 +6,7 @@ RSPDIR_PARALLEL    = $(ROOT_DIR)/mupen64plus-rsp-paraLLEl
 AUDIO_LIBRETRO_DIR = $(ROOT_DIR)/custom/mupen64plus-core/plugin/audio_libretro
 VIDEODIR_GLIDEN64  = $(ROOT_DIR)/GLideN64
 VIDEODIR_PARALLEL  = $(ROOT_DIR)/mupen64plus-video-paraLLEl
+VIDEODIR_GLIDE64   = $(ROOT_DIR)/mupen64plus-video-glide64
 
 MINIZIP_DIR        = $(CORE_DIR)/subprojects/minizip
 LIBPNG_DIR         = $(ROOT_DIR)/custom/dependencies/libpng
@@ -503,6 +504,21 @@ ifeq ($(HAVE_NEON),1)
 						$(LIBRETRO_COMM_DIR)/audio/resampler/drivers/sinc_resampler_neon.S
 else
 	SOURCES_CXX   += $(VIDEODIR_GLIDEN64)/src/3DMath.cpp
+endif
+
+# Glide64 (GPLv2 or later, from parallel-n64): the light OpenGL renderer. HAVE_GLIDE64=0 leaves it out.
+HAVE_GLIDE64 ?= 1
+ifeq ($(HAVE_GLIDE64),1)
+	COREFLAGS += -DHAVE_GLIDE64
+	SOURCES_C += $(VIDEODIR_GLIDE64)/g64_port.c \
+		$(addprefix $(VIDEODIR_GLIDE64)/Graphics/, 3dmaths.c plugins.c rdp_coverage.c HLE/Microcode/Fast3D.c \
+			RDP/gDP_funcs_C.c RDP/gDP_state.c RDP/RDP_state.c RDP/rdp_triangle.c \
+			RSP/gSP_funcs_C.c RSP/gSP_state.c RSP/RSP_state.c RSP/rsp_clip.c) \
+		$(addprefix $(VIDEODIR_GLIDE64)/src/Glide64/, glide64_3dmath.c Combine.c Framebuffer_glide64.c Glide64_Ini.c \
+			Glide64_UCode.c MiClWr.c TexCache.c TexLoad.c TexLoadBlock.c glide64_gDP.c glide64_gSP.c glide64_rdp.c \
+			glide64_util.c glidemain.c) \
+		$(addprefix $(VIDEODIR_GLIDE64)/src/Glitch64/, geometry.c glitch64_combiner.c glitch64_n64_combiner.c \
+			glitch64_textures.c glitchmain.c)
 endif
 
 ifneq ($(platform), $(filter $(platform), ios-arm64 tvos-arm64))

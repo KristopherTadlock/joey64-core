@@ -79,10 +79,45 @@ struct retro_core_option_v2_definition option_defs_us[] = {
             {"parallel", "ParaLLEl-RDP"},
 #endif
             {"gliden64", "GLideN64"},
+#ifdef HAVE_GLIDE64
+            {"glide64", "Glide64"},
+#endif
             { NULL, NULL },
         },
         "gliden64"
     },
+#ifdef HAVE_GLIDE64
+    {
+        CORE_NAME "-glide64-filtering",
+        "Glide64 Texture Filtering",
+        NULL,
+        "(Glide64) How textures are smoothed. Automatic follows the game, bilinear is the cheapest smooth one.",
+        NULL,
+        NULL,
+        {
+            {"automatic", "Automatic"},
+            {"N64 3-point", "N64 3-Point"},
+            {"bilinear", "Bilinear"},
+            {"nearest", "Nearest"},
+            { NULL, NULL },
+        },
+        "automatic"
+    },
+    {
+        CORE_NAME "-glide64-vbo",
+        "Glide64 Vertex Buffer",
+        NULL,
+        "(Glide64) Keep vertices in a GPU buffer instead of the driver copying them at each draw.",
+        NULL,
+        NULL,
+        {
+            {"disabled", NULL},
+            {"enabled", NULL},
+            { NULL, NULL },
+        },
+        "disabled"
+    },
+#endif
     {
         CORE_NAME "-43screensize",
         "4:3 Resolution",
