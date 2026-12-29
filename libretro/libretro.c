@@ -1186,6 +1186,10 @@ static void update_variables(bool startup)
           EnableThreadedRenderer = !strcmp(var.value, "True") ? 1 : 0;
        }
 	    
+       /* GLideN64's own GL thread: no other renderer has one */
+       if (current_rdp_type != RDP_PLUGIN_GLIDEN64)
+          EnableThreadedRenderer = 0;
+
        if(current_rdp_type == RDP_PLUGIN_GLIDEN64 && EnableThreadedRenderer)
        {
           unsigned poll_type_early      = 1; /* POLL_TYPE_EARLY */
