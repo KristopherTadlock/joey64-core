@@ -957,6 +957,10 @@ void CopyFrameBuffer(void)
    uint32_t height = 0;
    uint32_t width  = gDP.colorImage.width;//*gfx_info.VI_WIDTH_REG;
 
+   /* a frame that is left out leaves the one before it in RDRAM */
+   if (fskip_drop())
+      return;
+
    if (glide64_drawing_rdp_lists)
       height = MIN(gDP.colorImage.height, rdp.ci_lower_bound);
    else if (fb_emulation_enabled && !(settings.hacks&hack_PPL))

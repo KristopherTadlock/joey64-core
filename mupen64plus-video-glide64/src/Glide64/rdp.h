@@ -40,6 +40,7 @@
 #ifndef RDP_H
 #define RDP_H
 
+#include <glsm/fskip.h>
 #include <retro_inline.h>
 #include <clamping.h>
 
@@ -402,6 +403,7 @@ struct RDP
    int  motionblur, fb_drawn, fb_drawn_front, read_previous_ci, read_whole_frame;
    CI_STATUS ci_status;
    int skip_drawing; //rendering is not required. used for frame buffer emulation
+   int left_out;     //frame skip (glsm/fskip.h): something of this frame wasn't drawn, so it isn't shown
 
    //fog related slots. Added by Gonetz
    CACHE_LUT *cache[MAX_TMU]; //[MAX_CACHE]
@@ -418,6 +420,17 @@ struct RDP
 
 
 extern struct RDP rdp;
+
+/* Is what comes now not to be drawn? */
+static INLINE bool skip_drawing(void)
+{
+   if (rdp.skip_drawing)
+      return true;
+   if (!fskip_drop())
+      return false;
+   rdp.left_out = true;
+   return true;
+}
 extern SETTINGS settings;
 extern VOODOO voodoo;
 

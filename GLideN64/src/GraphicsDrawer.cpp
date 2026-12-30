@@ -8,6 +8,7 @@
 #include "DisplayWindow.h"
 #include "SoftwareRender.h"
 #include "GraphicsDrawer.h"
+#include <glsm/fskip.h>
 #include "Performance.h"
 #include "TextureFilterHandler.h"
 #include "PostProcessor.h"
@@ -849,9 +850,17 @@ bool GraphicsDrawer::_canDraw() const
 	return config.frameBufferEmulation.enable == 0 || frameBufferList().getCurrent() != nullptr;
 }
 
+bool GraphicsDrawer::isFrameSkipped()
+{
+	if (!fskip_drop())
+		return false;
+	m_texrectDrawer.draw();	// those of before
+	return true;
+}
+
 void GraphicsDrawer::drawTriangles()
 {
-	if (triangles.num == 0 || !_canDraw()) {
+	if (triangles.num == 0 || !_canDraw() || isFrameSkipped()) {
 		triangles.num = 0;
 		triangles.maxElement = 0;
 		return;
@@ -900,6 +909,10 @@ void GraphicsDrawer::drawScreenSpaceTriangle(u32 _numVtx, graphics::DrawModePara
 {
 	if (_numVtx == 0 || !_canDraw())
 		return;
+	if (isFrameSkipped()) {
+		m_dmaVerticesNum = 0;
+		return;
+	}
 
 	f32 maxY = 0;
 	for (u32 i = 0; i < _numVtx; ++i) {
@@ -954,6 +967,10 @@ void GraphicsDrawer::drawDMATriangles(u32 _numVtx)
 {
 	if (_numVtx == 0 || !_canDraw())
 		return;
+	if (isFrameSkipped()) {
+		m_dmaVerticesNum = 0;
+		return;
+	}
 	_prepareDrawTriangle(DrawingState::Triangle);
 
 	Context::DrawTriangleParameters triParams;
@@ -1084,7 +1101,7 @@ void GraphicsDrawer::drawLine(u32 _v0, u32 _v1, float _width, u32 _flag)
 	m_texrectDrawer.draw();
 	m_statistics.lines++;
 
-	if (!_canDraw() || _width <= 0.0f)
+	if (!_canDraw() || _width <= 0.0f || isFrameSkipped())
 		return;
 
 	f32 lineWidth = _width;
@@ -1301,7 +1318,7 @@ bool texturedRectPaletteMod(const GraphicsDrawer::TexturedRectParams & _params)
 			curTile.frameBufferAddress = 0;
 			curTile.textureMode = TEXTUREMODE_NORMAL;
 			textureCache().update(0);
-			currentCombiner()->update(false);
+			CombinerInfo::get().updateParameters();
 		}
 		return false;
 	}
@@ -1330,6 +1347,8 @@ static bool(*texturedRectSpecial)(const GraphicsDrawer::TexturedRectParams & _pa
 
 void GraphicsDrawer::drawTexturedRect(const TexturedRectParams & _params)
 {
+	if (_params.texrectCmd && isFrameSkipped())
+		return;
 	gSP.changed &= ~CHANGED_GEOMETRYMODE; // Don't update cull mode
 	m_drawingState = DrawingState::TexRect;
 	m_statistics.texRects++;

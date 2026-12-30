@@ -245,7 +245,7 @@ void glide64gSP1Quadrangle(int32_t v0, int32_t v1, int32_t v2, int32_t v3)
 {
    VERTEX *v[6];
 
-   if (rdp.skip_drawing)
+   if (skip_drawing())
       return;
 
    v[0] = &rdp.vtx[v0];
@@ -263,7 +263,7 @@ void glide64gSP2Triangles(const int32_t v00, const int32_t v01, const int32_t v0
 {
    VERTEX *v[6];
 
-   if (rdp.skip_drawing)
+   if (skip_drawing())
       return;
 
    /* the microcodes draw the second of the two first */
@@ -284,7 +284,7 @@ void glide64gSP4Triangles( int32_t v00, int32_t v01, int32_t v02,
 {
    VERTEX *v[12];
 
-   if (rdp.skip_drawing)
+   if (skip_drawing())
       return;
 
    v[0]  = &rdp.vtx[v00];

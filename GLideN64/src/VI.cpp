@@ -2,6 +2,7 @@
 #include <math.h>
 #include "Types.h"
 #include "VI.h"
+#include <glsm/fskip.h>
 #include "N64.h"
 #include "gSP.h"
 #include "gDP.h"
@@ -265,6 +266,13 @@ void VI_UpdateScreen()
 	g_debugger.checkDebugState();
 
 	checkHotkeys();
+
+	// The frame that is due was left undrawn: the one before it stays.
+	if (fskip_scanout(*REG.VI_ORIGIN & 0xffffff) && config.frameBufferEmulation.enable) {
+		wnd.keepBuffers();
+		frameBufferList().clearBuffersChanged();
+		return;
+	}
 
 	bool bVIUpdated = false;
 	if (*REG.VI_ORIGIN != VI.lastOrigin) {

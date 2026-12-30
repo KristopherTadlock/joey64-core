@@ -107,10 +107,12 @@ extern struct rgba prescale[PRESCALE_WIDTH * PRESCALE_HEIGHT];
 static struct retro_hw_render_callback hw_render;
 static struct retro_hw_render_context_negotiation_interface_vulkan hw_context_negotiation;
 
-// Joey64: the frontend's audio buffer status goes to parallel-RDP's automatic frame skip (N64_FRAMESKIP=2).
+// Joey64: the frontend's audio buffer status goes to the plugins' automatic frame skip (N64_FRAMESKIP=2).
+#include <glsm/fskip.h>
 static void joey_audio_buffer_status(bool active, unsigned occupancy, bool underrun_likely)
 {
     parallel_audio_buffer_status(active, occupancy, underrun_likely);
+    fskip_audio(active, occupancy, underrun_likely);
 }
 #endif
 
@@ -2212,6 +2214,7 @@ bool retro_load_game(const struct retro_game_info *game)
     {
         struct retro_audio_buffer_status_callback abs = { joey_audio_buffer_status };
         environ_cb(RETRO_ENVIRONMENT_SET_AUDIO_BUFFER_STATUS_CALLBACK, &abs);
+        fskip_init();
     }
 #endif
 

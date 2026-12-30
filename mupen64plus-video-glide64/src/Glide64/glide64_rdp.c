@@ -757,7 +757,7 @@ static void rdp_texrect(uint32_t w0, uint32_t w1)
       return;
    }
 
-   if (rdp.skip_drawing || (!fb_images_known && (gDP.colorImage.address == g_gdp.zb_address)) || __RDP.w3 == 0)
+   if (skip_drawing() || (!fb_images_known && (gDP.colorImage.address == g_gdp.zb_address)) || __RDP.w3 == 0)
    {
       if ((settings.hacks&hack_PMario) && rdp.ci_status == CI_USELESS)
          colorimage_palette_modification();
@@ -1355,6 +1355,7 @@ static void rdp_settextureimage(uint32_t w0, uint32_t w1)
          _SHIFTR(w0, 0, 12) + 1,             /* width */
          RSP_SegmentToPhysical(w1)           /* address */
          );
+   fskip_texture_image(RSP_SegmentToPhysical(w1));
 
    if (gSP.DMAOffsets.tex_offset)
    {
@@ -1599,6 +1600,7 @@ static void rdp_setcolorimage(uint32_t w0, uint32_t w1)
    rdp.ocimg              = gDP.colorImage.address;
    gDP.colorImage.address = RSP_SegmentToPhysical(w1);
    gDP.colorImage.width           = (w0 & 0xFFF) + 1;
+   fskip_color_image(gDP.colorImage.address, gDP.colorImage.width, g_gdp.fb_size);
 
    if (fb_images_known && rdp.ci_count > 0)
       gDP.colorImage.height = rdp.frame_buffers[rdp.ci_count-1].height;
@@ -2029,7 +2031,8 @@ void DetectFrameBufferUsage(void)
 /* any of the eight: its opcode says what coefficients it has */
 static void rdp_triangle(uint32_t w0, uint32_t w1)
 {
-   glide64gDPLLETriangle(__RDP.cmd);
+   if (!fskip_drop() || !skip_drawing())
+      glide64gDPLLETriangle(__RDP.cmd);
 }
 
 static rdp_instr rdp_command_table[64] =

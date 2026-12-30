@@ -428,7 +428,7 @@ static void uc6_bg(bool first_cycle)
    uint32_t piece[10], k;
    const uint32_t addr = RSP_SegmentToPhysical(__RSP.w1) & BMASK & ~7;
 
-   if (rdp.skip_drawing || addr + sizeof(piece) > BMASK + 1)
+   if (skip_drawing() || addr + sizeof(piece) > BMASK + 1)
       return;
 
    for (k = 0; rsp_s2dex_bg_piece(piece, (const uint32_t*)(gfx_info.RDRAM + addr), k, first_cycle); k++)
@@ -460,6 +460,9 @@ static void uc6_draw_polygons (VERTEX v[4])
 {
    grVertex corners[4];
    int i;
+
+   if (fskip_drop() && skip_drawing())
+      return;
 
    ConvertCoordsConvert(v, 4);
    for (i = 0; i < 4; i++)

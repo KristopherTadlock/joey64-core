@@ -7,6 +7,7 @@
 #include "RSP.h"
 #include "RDP.h"
 #include "gDP.h"
+#include <glsm/fskip.h>
 #include "gSP.h"
 #include "Types.h"
 #include "DebugDump.h"
@@ -177,6 +178,7 @@ void gDPSetColorImage( u32 format, u32 size, u32 width, u32 address )
 	gDP.colorImage.height = 0;
 	gDP.colorImage.address = address;
 
+	fskip_color_image(address, width, size);
 	frameBufferList().saveBuffer(address, static_cast<u16>(format), static_cast<u16>(size), static_cast<u16>(width), false);
 
 #ifdef DEBUG_DUMP
@@ -195,6 +197,7 @@ void gDPSetTextureImage(u32 format, u32 size, u32 width, u32 address)
 	gDP.textureImage.width = width;
 	gDP.textureImage.address = RSP_SegmentToPhysical(address);
 	gDP.textureImage.bpl = gDP.textureImage.width << gDP.textureImage.size >> 1;
+	fskip_texture_image(gDP.textureImage.address);
 	if (gSP.DMAOffsets.tex_offset != 0) {
 		if (format == G_IM_FMT_RGBA) {
 			u16 * t = reinterpret_cast<u16*>(RDRAM + gSP.DMAOffsets.tex_offset);
@@ -911,6 +914,8 @@ void gDPMemset(u32 value, u32 addr, u32 length)
 void gDPFillRectangle( s32 ulx, s32 uly, s32 lrx, s32 lry )
 {
 	GraphicsDrawer & drawer = dwnd().getDrawer();
+	if (drawer.isFrameSkipped())
+		return;
 	if (gDP.otherMode.cycleType == G_CYC_FILL) {
 		++lrx;
 		++lry;
@@ -1103,9 +1108,10 @@ void gDPFullSync()
 	if ((config.frameBufferEmulation.copyToRDRAM != Config::ctDisable || (config.generalEmulation.hacks & hack_subscreen) != 0) &&
 		!FBInfo::fbInfo.isSupported() &&
 		pCurrentBuffer != nullptr &&
-		!pCurrentBuffer->isAuxiliary()
+		!pCurrentBuffer->isAuxiliary() &&
+		!fskip_drop()
 	)
-		FrameBuffer_CopyToRDRAM(gDP.colorImage.address, config.frameBufferEmulation.copyToRDRAM == Config::ctSync);
+		FrameBuffer_CopyToRDRAM(gDP.colorImage.address, config.frameBufferEmulation.copyToRDRAM == Config::ctSync, true);
 
 	if (RSP.LLE) {
 		if (config.frameBufferEmulation.copyDepthToRDRAM != Config::cdDisable && !FBInfo::fbInfo.isSupported())

@@ -436,6 +436,8 @@ void glide64UpdateScreen (void)
    const bool frame_due = RDP_FrameDue();
    uint32_t width = (*gfx_info.VI_WIDTH_REG) << 1;
 
+   fskip_scanout(*gfx_info.VI_ORIGIN_REG & 0xffffff);
+
    if (*gfx_info.VI_ORIGIN_REG  > width)
       update_screen_count++;
 
@@ -514,11 +516,13 @@ static void swap_buffers(bool clear)
    grDepthBufferFunction (GR_CMP_ALWAYS);
    grDepthMask (false);
 
-   if (settings.frame_buffer & fb_read_back_to_screen)
+   if ((settings.frame_buffer & fb_read_back_to_screen) && !rdp.left_out)
       DrawWholeFrameBufferToScreen();
 
    {
-      grBufferSwap();
+      if (!rdp.left_out)
+         grBufferSwap();
+      rdp.left_out = false;
 
       if  (clear && (settings.buff_clear || (settings.hacks & hack_PPL && settings.ucode == 6)))
       {

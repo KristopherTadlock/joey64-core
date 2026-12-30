@@ -246,7 +246,7 @@ void glide64gDPLoadBlock( uint32_t tile, uint32_t ul_s, uint32_t ul_t,
    uint32_t _dxt, addr, off, cnt;
    uint8_t *dst;
 
-   if (rdp.skip_drawing)
+   if (skip_drawing())
       return;
 
    if (gSP.DMAOffsets.tex_offset)
@@ -382,7 +382,7 @@ void glide64gDPLoadTile(uint32_t tile, uint32_t ul_s, uint32_t ul_t,
 {
    uint32_t height, width;
 
-   if (rdp.skip_drawing)
+   if (skip_drawing())
    {
       load_tile_skipped(tile, ul_s, ul_t, lr_s, lr_t);
       return;
@@ -477,7 +477,7 @@ void glide64gDPFillRectangle(uint32_t ul_x, uint32_t ul_y, uint32_t lr_x, uint32
    }
 
    /* Fillrect skipped */
-   if (rdp.skip_drawing)
+   if (skip_drawing())
       return;
 
    /* Update scissor */

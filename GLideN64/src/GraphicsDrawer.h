@@ -48,6 +48,9 @@ class GraphicsDrawer
 public:
 	void addTriangle(u32 _v0, u32 _v1, u32 _v2);
 
+	// Is this frame left undrawn (glsm/fskip.h)?
+	bool isFrameSkipped();
+
 	void drawTriangles();
 
 	void drawScreenSpaceTriangle(u32 _numVtx, graphics::DrawModeParam _mode = graphics::drawmode::TRIANGLE_STRIP);
