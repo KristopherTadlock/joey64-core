@@ -41,6 +41,7 @@
 #define GLQ_REAL
 #include <glsm/glq.h>
 #include <glsm/fbcopy.h>
+#include <glsm/glbg.h>
 
 #include "api/m64p_frontend.h"
 #include "api/m64p_types.h"
@@ -2024,6 +2025,8 @@ void context_reset(void)
     {
        log_cb(RETRO_LOG_DEBUG, CORE_NAME ": context_reset()\n");
        glsm_ctl(GLSM_CTL_STATE_CONTEXT_RESET, NULL);
+       if (current_rdp_type == RDP_PLUGIN_GLIDEN64)
+          glbg_start();
        if (!context_setup_first_init)
        {
           glsm_ctl(GLSM_CTL_STATE_SETUP, NULL);
@@ -2047,6 +2050,7 @@ static void context_destroy(void)
 {
     if(RDP_PLUGIN_IS_GL(current_rdp_type))
     {
+       glbg_stop();
        fbcopy_finish();
        fbcopy_reset(true);
        glsm_ctl(GLSM_CTL_STATE_CONTEXT_DESTROY, NULL);

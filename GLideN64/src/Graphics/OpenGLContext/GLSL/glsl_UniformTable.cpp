@@ -320,6 +320,21 @@ void UniformTable::locate(GLuint _program, Sent & _sent) const
 	_sent.any = false;
 }
 
+void UniformTable::located(const int * _places, Sent & _sent) const
+{
+	_sent.locs.assign(_places, _places + m_slots.size());
+	_sent.values = m_values;
+	_sent.any = false;
+}
+
+std::vector<const char *> UniformTable::names() const
+{
+	std::vector<const char *> res;
+	for (const Slot & slot : m_slots)
+		res.push_back(slot.name.c_str());
+	return res;
+}
+
 void UniformTable::send(Sent & _sent) const
 {
 	for (size_t i = 0; i < m_slots.size(); ++i) {

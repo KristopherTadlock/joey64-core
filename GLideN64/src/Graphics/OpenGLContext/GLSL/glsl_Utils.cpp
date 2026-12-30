@@ -5,31 +5,44 @@
 
 using namespace glsl;
 
-void Utils::locateAttributes(GLuint _program, bool _rect, bool _textures)
+void Utils::listAttributes(bool _rect, bool _textures, std::vector<const char *> & _names, std::vector<unsigned> & _indices)
 {
 	static GLint maxVertexAttribs = 0;
 	if (maxVertexAttribs == 0)
 		glGetIntegerv(GL_MAX_VERTEX_ATTRIBS, &maxVertexAttribs);
 
+	const auto add = [&](unsigned _index, const char * _name) {
+		_names.push_back(_name);
+		_indices.push_back(_index);
+	};
 	if (_rect) {
-		glBindAttribLocation(_program, opengl::rectAttrib::position, "aRectPosition");
+		add(opengl::rectAttrib::position, "aRectPosition");
 		if (opengl::rectAttrib::barycoords < static_cast<u32>(maxVertexAttribs))
-			glBindAttribLocation(_program, opengl::rectAttrib::barycoords, "aBaryCoords");
+			add(opengl::rectAttrib::barycoords, "aBaryCoords");
 		if (_textures) {
-			glBindAttribLocation(_program, opengl::rectAttrib::texcoord0, "aTexCoord0");
-			glBindAttribLocation(_program, opengl::rectAttrib::texcoord1, "aTexCoord1");
+			add(opengl::rectAttrib::texcoord0, "aTexCoord0");
+			add(opengl::rectAttrib::texcoord1, "aTexCoord1");
 		}
 		return;
 	}
 
-	glBindAttribLocation(_program, opengl::triangleAttrib::position, "aPosition");
-	glBindAttribLocation(_program, opengl::triangleAttrib::color, "aColor");
-	glBindAttribLocation(_program, opengl::triangleAttrib::numlights, "aNumLights");
-	glBindAttribLocation(_program, opengl::triangleAttrib::modify, "aModify");
+	add(opengl::triangleAttrib::position, "aPosition");
+	add(opengl::triangleAttrib::color, "aColor");
+	add(opengl::triangleAttrib::numlights, "aNumLights");
+	add(opengl::triangleAttrib::modify, "aModify");
 	if (opengl::triangleAttrib::barycoords < static_cast<u32>(maxVertexAttribs))
-		glBindAttribLocation(_program, opengl::triangleAttrib::barycoords, "aBaryCoords");
+		add(opengl::triangleAttrib::barycoords, "aBaryCoords");
 	if (_textures)
-		glBindAttribLocation(_program, opengl::triangleAttrib::texcoord, "aTexCoord");
+		add(opengl::triangleAttrib::texcoord, "aTexCoord");
+}
+
+void Utils::locateAttributes(GLuint _program, bool _rect, bool _textures)
+{
+	std::vector<const char *> names;
+	std::vector<unsigned> indices;
+	listAttributes(_rect, _textures, names, indices);
+	for (size_t i = 0; i < names.size(); ++i)
+		glBindAttribLocation(_program, indices[i], names[i]);
 }
 
 

@@ -43,6 +43,8 @@ CombinerProgramImpl::~CombinerProgramImpl()
 	for (auto & version : m_versions) {
 		if (version->program.isNotNull())
 			glDeleteProgram(GLuint(version->program));
+		if (version->job != nullptr)
+			glbg_free(version->job);
 	}
 }
 
@@ -79,6 +81,26 @@ CombinerProgramImpl::Version * CombinerProgramImpl::_version()
 
 void CombinerProgramImpl::_makeVersion(Version & _version)
 {
+	// Until it is there, the general one draws the same.
+	if (_version.job != nullptr) {
+		if (!glbg_done(_version.job))
+			return;
+		const int * places;
+		const GLuint made = glbg_result(_version.job, &places);
+		if (made != 0) {
+			_version.program = graphics::ObjectHandle(made);
+			m_table->located(places, _version.sent);
+		} else
+			_version.failed = true;
+		glbg_free(_version.job);
+		_version.job = nullptr;
+		return;
+	}
+	if (glbg_available()) {
+		_version.job = FixedProgramSource::s_source->startFixedProgram(m_key, m_inputs,
+			m_table->fixModes(m_source, _version.modes), m_table->names());
+		return;
+	}
 	const GLuint program = FixedProgramSource::s_source->createFixedProgram(m_key, m_inputs,
 		m_table->fixModes(m_source, _version.modes));
 	if (program == 0) {

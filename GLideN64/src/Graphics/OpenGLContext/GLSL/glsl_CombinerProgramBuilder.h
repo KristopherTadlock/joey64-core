@@ -71,6 +71,8 @@ public:
 
 	bool getFragmentShader(const CombinerKey & _key, const CombinerInputs & _inputs, std::string & _source) override;
 	GLuint createFixedProgram(const CombinerKey & _key, const CombinerInputs & _inputs, const std::string & _source) override;
+	glbg_job * startFixedProgram(const CombinerKey & _key, const CombinerInputs & _inputs, const std::string & _source,
+		const std::vector<const char *> & _uniforms) override;
 
 	virtual const ShaderPart * getVertexShaderHeader() const = 0;
 
@@ -97,6 +99,7 @@ private:
 	};
 
 	std::string _writeFragmentShader(Combiner & _color, Combiner & _alpha, const CombinerKey & _key, CombinerInputs & _inputs);
+	GLuint _getVertexShader(bool _rect, bool _textures);
 	GLuint _linkProgram(const std::string & _fragmentShader, bool _isRect, bool _useTextures);
 	GLuint _createProgram(Combiner & _color, Combiner & _alpha, const CombinerKey & _key, CombinerInputs & _inputs);
 	graphics::CombinerProgram * _finishProgram(GLuint _program, const CombinerKey & _key, const CombinerInputs & _inputs);

@@ -497,6 +497,23 @@ std::string CombinerProgramBuilder::_writeFragmentShader(Combiner & _color,
 	return ssShader.str();
 }
 
+GLuint CombinerProgramBuilder::_getVertexShader(bool _rect, bool _textures)
+{
+	if (_rect)
+		return _textures ? _getVertexShaderTexturedRect() : _getVertexShaderRect();
+	return _textures ? _getVertexShaderTexturedTriangle() : _getVertexShaderTriangle();
+}
+
+glbg_job * CombinerProgramBuilder::startFixedProgram(const CombinerKey & _key, const CombinerInputs & _inputs, const std::string & _source,
+	const std::vector<const char *> & _uniforms)
+{
+	std::vector<const char *> names;
+	std::vector<unsigned> indices;
+	Utils::listAttributes(_key.isRectKey(), _inputs.usesTexture(), names, indices);
+	return glbg_program(_getVertexShader(_key.isRectKey(), _inputs.usesTexture()), _source.c_str(),
+		names.data(), indices.data(), unsigned(names.size()), _uniforms.data(), unsigned(_uniforms.size()));
+}
+
 GLuint CombinerProgramBuilder::_linkProgram(const std::string & strFragmentShader, bool bIsRect, bool bUseTextures)
 {
 	/* Create shader program */
@@ -510,10 +527,7 @@ GLuint CombinerProgramBuilder::_linkProgram(const std::string & strFragmentShade
 
 	GLuint program = glCreateProgram();
 	Utils::locateAttributes(program, bIsRect, bUseTextures);
-	if (bIsRect)
-		glAttachShader(program, bUseTextures ? _getVertexShaderTexturedRect() : _getVertexShaderRect());
-	else
-		glAttachShader(program, bUseTextures ? _getVertexShaderTexturedTriangle() : _getVertexShaderTriangle());
+	glAttachShader(program, _getVertexShader(bIsRect, bUseTextures));
 	glAttachShader(program, fragmentShader);
 	if (CombinerInfo::get().isShaderCacheSupported()) {
 		if (IS_GL_FUNCTION_VALID(ProgramParameteri))

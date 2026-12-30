@@ -46,6 +46,9 @@ namespace glsl {
 			bool any = false;
 		};
 		void locate(GLuint _program, Sent & _sent) const;
+		// The same, with the places found already, in the order of names()
+		void located(const int * _places, Sent & _sent) const;
+		std::vector<const char *> names() const;
 		void send(Sent & _sent) const;
 
 		bool changed = true;

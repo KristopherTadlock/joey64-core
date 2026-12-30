@@ -1,4 +1,5 @@
 #pragma once
+#include <glsm/glbg.h>
 #include <memory>
 #include <vector>
 #include <Graphics/CombinerProgram.h>
@@ -27,6 +28,9 @@ namespace glsl {
 		virtual ~FixedProgramSource() {}
 		virtual bool getFragmentShader(const CombinerKey & _key, const CombinerInputs & _inputs, std::string & _source) = 0;
 		virtual GLuint createFixedProgram(const CombinerKey & _key, const CombinerInputs & _inputs, const std::string & _source) = 0;
+		// The same on a thread of its own (glsm/glbg.h)
+		virtual glbg_job * startFixedProgram(const CombinerKey & _key, const CombinerInputs & _inputs, const std::string & _source,
+			const std::vector<const char *> & _uniforms) = 0;
 		// Called once a draw: may this draw make a new program?
 		static FixedProgramSource * s_source;
 	};
@@ -69,6 +73,7 @@ namespace glsl {
 			std::vector<u32> modes;
 			u32 draws = 0;
 			bool failed = false;
+			glbg_job * job = nullptr;	// it is being made
 		};
 		Version * _version();
 		void _makeVersion(Version & _version);
