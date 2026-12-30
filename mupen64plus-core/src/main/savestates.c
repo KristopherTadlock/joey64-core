@@ -259,6 +259,22 @@ static int ss_tlb_mark_matches(const unsigned char* mark)
     memcpy(m, mark, sizeof(m));
     return m[0] == 0x5434364Au && m[1] == ss_run_id && m[2] == g_tlb_lut_gen;
 }
+/* A state's buffer cleared, but for RDRAM and the TLB tables, 16 of its 16.8 MB, which are written over whole. Their
+ * places are the same in every state; the first one finds them. */
+static size_t ss_ram_at, ss_tlb_at;
+static void ss_clear(char* data, size_t size)
+{
+    const size_t tlb_bytes = 0x100000 * 4 * 2;
+    if (!ss_ram_at || ss_tlb_at < ss_ram_at + RDRAM_MAX_SIZE || ss_tlb_at + tlb_bytes > size)
+    {
+        memset(data, 0, size);
+        return;
+    }
+    memset(data, 0, ss_ram_at);
+    memset(data + ss_ram_at + RDRAM_MAX_SIZE, 0, ss_tlb_at - ss_ram_at - RDRAM_MAX_SIZE);
+    memset(data + ss_tlb_at + tlb_bytes, 0, size - ss_tlb_at - tlb_bytes);
+}
+
 static unsigned ss_tlb_saves_skipped, ss_tlb_loads_skipped;
 
 /* Joey64 (run-ahead copy-on-write, 2026-11-09): run-ahead's own state (savestates_ra_context == 2: libretro.c, with
@@ -2260,7 +2276,7 @@ int savestates_save_m64p(const struct device* dev, void *data)
     /* Joey64: not for run-ahead's own state (savestates_ra_context): its buffer is only ever put back by this core, and
      * the 16.8 MB clear was most of the take (and would wipe the TLB tables and their mark the skip looks for). */
     if (!savestates_ra_context)
-        memset(save->data, 0, save->size);
+        ss_clear((char*)save->data, save->size);
 
     // Write the save state data to memory
     PUTARRAY(savestate_magic, curr, unsigned char, 8);
@@ -2413,6 +2429,7 @@ int savestates_save_m64p(const struct device* dev, void *data)
     PUTDATA(curr, uint32_t, dev->dp.dps_regs[DPS_BUFTEST_ADDR_REG]);
     PUTDATA(curr, uint32_t, dev->dp.dps_regs[DPS_BUFTEST_DATA_REG]);
 
+    ss_ram_at = (size_t)(curr - (char*)save->data);
 #ifdef SS_COW
     if (ss_cow.armed)
     {
@@ -2495,6 +2512,7 @@ int savestates_save_m64p(const struct device* dev, void *data)
         }
         else
         {
+            ss_tlb_at = (size_t)(curr - (char*)save->data);
             PUTARRAY(dev->r4300.cp0.tlb.LUT_r, curr, uint32_t, 0x100000);
             PUTARRAY(dev->r4300.cp0.tlb.LUT_w, curr, uint32_t, 0x100000);
         }
