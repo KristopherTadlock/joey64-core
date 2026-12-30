@@ -680,6 +680,7 @@ void FrameBufferList::setBufferChanged(f32 _maxY)
 			m_pCurrent->m_height = max(m_pCurrent->m_height, gDP.colorImage.height);
 		m_pCurrent->m_cfb = false;
 		m_pCurrent->m_changed = true;
+		m_pCurrent->m_changedSinceShown = true;
 		m_pCurrent->m_copiedToRdram = false;
 		m_pCurrent->m_depthClearOnly = false;
 	}
@@ -691,6 +692,45 @@ void FrameBufferList::clearBuffersChanged()
 	FrameBuffer * pBuffer = frameBufferList().findBuffer(*REG.VI_ORIGIN & 0xffffff);
 	if (pBuffer != nullptr)
 		pBuffer->m_changed = false;
+}
+
+// Every register the picture depends on. Not the current line: isShown() is never true for an interlaced picture.
+static
+void getShownRegs(u32 (& _regs)[12])
+{
+	const u32 regs[12] = { *REG.VI_STATUS, *REG.VI_ORIGIN, *REG.VI_WIDTH, *REG.VI_TIMING, *REG.VI_V_SYNC, *REG.VI_H_SYNC,
+		*REG.VI_LEAP, *REG.VI_H_START, *REG.VI_V_START, *REG.VI_V_BURST, *REG.VI_X_SCALE, *REG.VI_Y_SCALE };
+	memcpy(_regs, regs, sizeof(regs));
+}
+
+void FrameBufferList::_setShown(FrameBuffer * _pBuffer, FrameBuffer * _pNextBuffer, u32 _nextAddress)
+{
+	getShownRegs(m_shownRegs);
+	m_pShown = _pBuffer;
+	m_pShownNext = _pNextBuffer;
+	m_shownNextAddress = _nextAddress;
+	_pBuffer->m_changedSinceShown = false;
+	if (_pNextBuffer != nullptr)
+		_pNextBuffer->m_changedSinceShown = false;
+}
+
+bool FrameBufferList::isShown()
+{
+	static const bool on = [] { const char * e = getenv("G64N_SAME_PICTURE"); return e == nullptr || *e != '0'; }();
+	if (!on || m_pShown == nullptr || (*REG.VI_STATUS & (VI_STATUS_SERRATE_ENABLED | 2)) != 2 ||
+		config.frameBufferEmulation.copyFromRDRAM != 0 || config.frameBufferEmulation.forceDepthBufferClear != 0)
+		return false;
+	u32 regs[12];
+	getShownRegs(regs);
+	if (memcmp(regs, m_shownRegs, sizeof(regs)) != 0)
+		return false;
+	// The same buffers as then. One that was removed and made again counts as changed.
+	if (findBuffer(*REG.VI_ORIGIN & 0xffffff) != m_pShown || m_pShown->m_changedSinceShown)
+		return false;
+	FrameBuffer * pNextBuffer = findBuffer(m_shownNextAddress);
+	if (pNextBuffer == m_pShown)
+		pNextBuffer = nullptr;
+	return pNextBuffer == m_pShownNext && (pNextBuffer == nullptr || !pNextBuffer->m_changedSinceShown);
 }
 
 void FrameBufferList::setCurrentDrawBuffer() const
@@ -1488,6 +1528,7 @@ void FrameBufferList::renderBuffer()
 		return;
 	}
 
+	m_pShown = nullptr;
 	RdpUpdateResult rdpRes;
 	if (!m_rdpUpdate.update(rdpRes)) {
 		gfxContext.bindFramebuffer(bufferTarget::DRAW_FRAMEBUFFER, ObjectHandle::defaultFramebuffer);
@@ -1548,7 +1589,8 @@ void FrameBufferList::renderBuffer()
 	srcHeight = static_cast<s32>(rdpRes.vi_width * ((rdpRes.vi_vres*rdpRes.vi_y_add + rdpRes.vi_y_start) >> 10) / pBuffer->m_width);
 
 	const u32 stride = pBuffer->m_width << pBuffer->m_size >> 1;
-	FrameBuffer *pNextBuffer = findBuffer(rdpRes.vi_origin + stride * min(u32(srcHeight) - 1, pBuffer->m_height - 1) - 1);
+	const u32 nextAddress = rdpRes.vi_origin + stride * min(u32(srcHeight) - 1, pBuffer->m_height - 1) - 1;
+	FrameBuffer *pNextBuffer = findBuffer(nextAddress);
 	if (pNextBuffer == pBuffer)
 		pNextBuffer = nullptr;
 
@@ -1684,6 +1726,7 @@ void FrameBufferList::renderBuffer()
 	m_overscan.draw(vFullHeight, rdpRes.vi_ispal);
 
 	wnd.swapBuffers();
+	_setShown(pBuffer, pNextBuffer, nextAddress);
 	if (m_pCurrent != nullptr) {
 		gfxContext.bindFramebuffer(bufferTarget::DRAW_FRAMEBUFFER, m_pCurrent->m_FBO);
 	}

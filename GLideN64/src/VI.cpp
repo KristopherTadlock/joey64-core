@@ -301,6 +301,14 @@ void VI_UpdateScreen()
 			break;
 		}
 
+		// A game that draws 20 or 30 pictures a second shows each two or three times.
+		if (bNeedSwap && !bCFB && config.frameBufferEmulation.bufferSwapMode == Config::bsOnVerticalInterrupt &&
+			frameBufferList().isShown()) {
+			wnd.keepBuffers();
+			frameBufferList().clearBuffersChanged();
+			bNeedSwap = false;
+		}
+
 		if (bNeedSwap) {
 			if (bCFB) {
 				if (pBuffer == nullptr || pBuffer->m_width != VI.width) {

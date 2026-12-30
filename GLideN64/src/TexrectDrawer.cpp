@@ -109,9 +109,10 @@ void TexrectDrawer::_setViewport() const
 
 void TexrectDrawer::_setDrawBuffer()
 {
-	if (m_pBuffer != nullptr)
+	if (m_pBuffer != nullptr) {
 		gfxContext.bindFramebuffer(bufferTarget::DRAW_FRAMEBUFFER, m_pBuffer->m_FBO);
-	else
+		m_pBuffer->m_changedSinceShown = true;
+	} else
 		frameBufferList().setCurrentDrawBuffer();
 }
 

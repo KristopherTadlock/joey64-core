@@ -31,6 +31,8 @@ public:
 	f32 getScaleX() const { return m_scaleX; }
 	f32 getScaleY() const { return m_scaleY; }
 	f32 getAdjustScale() const { return m_adjustScale; }
+	// Instead of swapBuffers() when it would show the same picture again
+	void keepBuffers();
 	u32 getBuffersSwapCount() const { return m_buffersSwapCount; }
 	u32 getWidth() const { return m_width; }
 	u32 getHeight() const { return m_height; }
@@ -49,6 +51,7 @@ protected:
 	DisplayWindow() = default;
 
 	void _setBufferSize();
+	void _countSwap();
 
 	bool m_bCaptureScreen = false;
 	bool m_bToggleFullscreen = false;

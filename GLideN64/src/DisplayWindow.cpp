@@ -59,8 +59,18 @@ void DisplayWindow::reinitGfxContext()
 void DisplayWindow::swapBuffers()
 {
 	m_drawer.drawOSD();
-	m_drawer.clearStatistics();
 	_swapBuffers();
+	_countSwap();
+}
+
+void DisplayWindow::keepBuffers()
+{
+	_countSwap();
+}
+
+void DisplayWindow::_countSwap()
+{
+	m_drawer.clearStatistics();
 	if (!RSP.LLE) {
 		if ((config.generalEmulation.hacks & hack_doNotResetOtherModeL) == 0)
 			gDP.otherMode.l = 0;

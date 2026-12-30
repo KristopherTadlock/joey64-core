@@ -53,6 +53,7 @@ struct FrameBuffer
 	bool m_fingerprint = false;
 	bool m_cleared = false;
 	bool m_changed = false;
+	bool m_changedSinceShown = true;
 	bool m_cfb = false;
 	bool m_isDepthBuffer = false;
 	// Only ever filled with the depth clear color: the game clears a depth buffer through it.
@@ -138,6 +139,8 @@ public:
 	void renderBuffer();
 	void setBufferChanged(f32 _maxY);
 	void clearBuffersChanged();
+	// Is what the VI shows now the very picture that renderBuffer() showed last?
+	bool isShown();
 	void setCurrentDrawBuffer() const;
 	void fillRDRAM(s32 ulx, s32 uly, s32 lrx, s32 lry);
 
@@ -230,6 +233,13 @@ private:
 		bool oldlowerfield = false;
 		s32 emucontrolsvicurrent = -1;
 	} m_rdpUpdate;
+
+	void _setShown(FrameBuffer * _pBuffer, FrameBuffer * _pNextBuffer, u32 _nextAddress);
+	u32 m_shownRegs[12] = {};
+	// Only to compare with: they may be gone. nullptr: nothing to go by
+	const FrameBuffer * m_pShown = nullptr;
+	const FrameBuffer * m_pShownNext = nullptr;
+	u32 m_shownNextAddress = 0;
 };
 
 inline
