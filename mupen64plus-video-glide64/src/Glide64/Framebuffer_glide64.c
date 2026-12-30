@@ -769,6 +769,10 @@ static bool DrawFrameBufferToScreen(FB_TO_SCREEN_INFO *fb_info)
    width  = fb_info->lr_x - fb_info->ul_x + 1;
    height = fb_info->lr_y - fb_info->ul_y + 1;
 
+   /* nothing, or a size below 0 */
+   if (width == 0 || height == 0 || width > 4096 || height > 4096)
+      return false;
+
    if (width > 512 || height > 512)
    {
       DrawFrameBufferToScreen256(fb_info);

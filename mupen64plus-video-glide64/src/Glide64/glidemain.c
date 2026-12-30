@@ -462,7 +462,7 @@ void glide64UpdateScreen (void)
       {
          ChangeSize();
          LRDP("ChangeSize done\n");
-         if (rdp.vi_height != 0)
+         if (rdp.vi_height >= 1.0f)   /* below 0 with the picture's end above its start */
             drawViRegBG();
          rdp.updatescreen = 1;
          forced_update = true;
