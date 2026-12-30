@@ -57,6 +57,8 @@ void glq_make_picture(struct glq_picture *p, int w, int h);
 void glq_take_picture(struct glq_picture *p, int x, int y, int src_w, int src_h, int w, int h, bool smooth);
 /* Rows of it into memory, as RGBA8; they are there after glq_wait with the answer. */
 uint64_t glq_fetch_picture(struct glq_picture *p, int w, int row, int rows, void *to);
+/* What fetching made on the GPU; gl: the context is still there. */
+void glq_forget_reader(bool gl);
 void glq_wait(uint64_t until);
 /* The queued version of an extension's function, or the function itself. */
 void *glq_proc(const char *name, void *proc);

@@ -7,6 +7,7 @@
 #include <glsm/glq.h>
 
 #ifdef HAVE_GLQ
+#include <dlfcn.h>
 #include <errno.h>
 #include <limits.h>
 #include <pthread.h>
@@ -925,12 +926,159 @@ void glq_take_picture(struct glq_picture *p, int x, int y, int src_w, int src_h,
    publish();
 }
 
+/* glReadPixels has Panfrost sort the tiles of a picture into rows on the CPU, pixel by pixel: 13 ms for 320x240 on a
+ * Cortex-A55. A compute shader leaves the rows in a buffer instead, and they only have to be copied. */
+
+#define READER_ROWS 32             /* fewer aren't worth it */
+
+#define X_COMPUTE_SHADER         0x91B9
+#define X_SHADER_STORAGE_BUFFER  0x90D2
+#define X_STORAGE_BUFFER_BINDING 0x90D3
+#define X_BUFFER_UPDATE_BARRIER  0x00000200
+
+static struct
+{
+   int state;                      /* 0: not tried, 1: works, -1: doesn't */
+   GLuint program, buffer, sampler;
+   GLint place;
+   GLsizeiptr bytes;
+   void (GL_APIENTRYP dispatch)(GLuint, GLuint, GLuint);
+   void (GL_APIENTRYP barrier)(GLbitfield);
+} reader;
+
+static bool have_reader(void)
+{
+   static const GLchar *source =
+      "#version 310 es\n"
+      "layout(local_size_x = 16, local_size_y = 4) in;\n"
+      "precision highp float;\n"
+      "uniform highp sampler2D picture;\n"
+      "uniform highp ivec3 rows;\n"       /* width, first, number */
+      "layout(std430, binding = 0) writeonly buffer Out { highp uint pixels[]; };\n"
+      "void main() {\n"
+      "  ivec2 p = ivec2(gl_GlobalInvocationID.xy);\n"
+      "  if (p.x < rows.x && p.y < rows.z)\n"
+      "    pixels[p.y * rows.x + p.x] = packUnorm4x8(texelFetch(picture, ivec2(p.x, p.y + rows.y), 0));\n"
+      "}\n";
+   typedef void *(*get_proc)(const char *name);
+   const char *env = getenv("N64_GL_READER");
+   GLint major = 0, minor = 0, ok = GL_FALSE;
+   get_proc get;
+   void *egl;
+   GLuint shader;
+   if (reader.state)
+      return reader.state > 0;
+   reader.state = -1;
+   if (env && *env == '0')
+      return false;
+   glGetIntegerv(GL_MAJOR_VERSION, &major);
+   glGetIntegerv(GL_MINOR_VERSION, &minor);
+#ifdef __ANDROID__
+   egl = dlopen("libEGL.so", RTLD_NOW | RTLD_NOLOAD);
+#else
+   egl = dlopen("libEGL.so.1", RTLD_NOW | RTLD_NOLOAD);
+#endif
+   get = egl ? (get_proc)dlsym(egl, "eglGetProcAddress") : NULL;
+   if (!get || major < 3 || (major == 3 && minor < 1) || !strstr((const char*)glGetString(GL_VERSION), "OpenGL ES"))
+      return false;
+   reader.dispatch = (void (GL_APIENTRYP)(GLuint, GLuint, GLuint))get("glDispatchCompute");
+   reader.barrier  = (void (GL_APIENTRYP)(GLbitfield))get("glMemoryBarrier");
+   if (!reader.dispatch || !reader.barrier)
+      return false;
+   shader = glCreateShader(X_COMPUTE_SHADER);
+   glShaderSource(shader, 1, &source, NULL);
+   glCompileShader(shader);
+   reader.program = glCreateProgram();
+   glAttachShader(reader.program, shader);
+   glLinkProgram(reader.program);
+   glDeleteShader(shader);
+   glGetProgramiv(reader.program, GL_LINK_STATUS, &ok);
+   if (!ok)
+   {
+      glDeleteProgram(reader.program);
+      return false;
+   }
+   reader.place = glGetUniformLocation(reader.program, "rows");   /* the sampler stays at unit 0 */
+   glGenBuffers(1, &reader.buffer);
+   glGenSamplers(1, &reader.sampler);
+   glSamplerParameteri(reader.sampler, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+   glSamplerParameteri(reader.sampler, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+   reader.state = 1;
+   return true;
+}
+
+static void y_forget(void *args)
+{
+   (void)args;
+   if (reader.state > 0)
+   {
+      glDeleteProgram(reader.program);
+      glDeleteBuffers(1, &reader.buffer);
+      glDeleteSamplers(1, &reader.sampler);
+   }
+}
+
+void glq_forget_reader(bool gl)
+{
+   if (gl && glq_on)
+      glq_call(y_forget, NULL, "the reader");
+   else if (gl)
+      y_forget(NULL);
+   memset(&reader, 0, sizeof(reader));
+}
+
+static bool read_rows(GLuint picture, GLint w, GLint row, GLint rows, void *to)
+{
+   const GLsizeiptr bytes = (GLsizeiptr)w * rows * 4;
+   GLint program, unit, texture, sampler, storage, storage_0;
+   const void *from;
+   if (rows < READER_ROWS || !have_reader())
+      return false;
+   glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+   glGetIntegerv(GL_ACTIVE_TEXTURE, &unit);
+   glActiveTexture(GL_TEXTURE0);
+   glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+   glGetIntegerv(GL_SAMPLER_BINDING, &sampler);
+   glGetIntegerv(X_STORAGE_BUFFER_BINDING, &storage);
+   glGetIntegeri_v(X_STORAGE_BUFFER_BINDING, 0, &storage_0);
+
+   glBindBuffer(X_SHADER_STORAGE_BUFFER, reader.buffer);
+   if (bytes > reader.bytes)
+   {
+      glBufferData(X_SHADER_STORAGE_BUFFER, bytes, NULL, GL_STREAM_READ);
+      reader.bytes = bytes;
+   }
+   glBindBufferBase(X_SHADER_STORAGE_BUFFER, 0, reader.buffer);
+   glBindTexture(GL_TEXTURE_2D, picture);
+   glBindSampler(0, reader.sampler);
+   glUseProgram(reader.program);
+   glUniform3i(reader.place, w, row, rows);
+   reader.dispatch((w + 15) / 16, (rows + 3) / 4, 1);
+   reader.barrier(X_BUFFER_UPDATE_BARRIER);
+   from = glMapBufferRange(X_SHADER_STORAGE_BUFFER, 0, bytes, GL_MAP_READ_BIT);
+   if (from)
+   {
+      memcpy(to, from, bytes);
+      glUnmapBuffer(X_SHADER_STORAGE_BUFFER);
+   }
+
+   glUseProgram(program);
+   glBindSampler(0, sampler);
+   glBindTexture(GL_TEXTURE_2D, texture);
+   glActiveTexture(unit);
+   glBindBufferBase(X_SHADER_STORAGE_BUFFER, 0, storage_0);
+   glBindBuffer(X_SHADER_STORAGE_BUFFER, storage);
+   return from != NULL;
+}
+
 struct a_fetch { struct glq_picture *p; GLint w, row, rows; void *to; };
 
 static void x_fetch(const void *args)
 {
    const struct a_fetch *a = (const struct a_fetch*)args;
    GLint read, pack;
+   if (read_rows(a->p->texture, a->w, a->row, a->rows, a->to))
+      return;
    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack);
    glBindFramebuffer(GL_READ_FRAMEBUFFER, a->p->framebuffer);

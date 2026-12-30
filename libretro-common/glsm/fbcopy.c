@@ -526,6 +526,7 @@ void fbcopy_reset(bool gl)
          glq_make_picture(&buffers[i].picture, 0, 0);
    }
    memset(buffers, 0, sizeof(buffers));
+   glq_forget_reader(gl);
    copies = landings = lost = refused = alone = 0;
 }
 #endif
