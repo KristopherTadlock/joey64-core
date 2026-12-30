@@ -26,6 +26,7 @@
 #include <glsym/glsym.h>
 #include <glsm/glsm.h>
 #include <mupen64plus-next_common.h>
+#include <glsm/glq.h>
 
 #if defined(HAVE_OPENGLES)
 #if !defined(IOS)
@@ -3336,7 +3337,11 @@ void* glsm_get_proc_address(const char* sym)
    if (!hw_render.get_proc_address)
       return NULL;
    
+#ifdef HAVE_GLQ
+   return glq_proc(sym, (void*)hw_render.get_proc_address(sym));
+#else
    return hw_render.get_proc_address(sym);
+#endif
 }
 
 extern void initGLFunctions();
@@ -3364,6 +3369,10 @@ bool glsm_ctl(enum glsm_state_ctl state, void *data)
          break;
       case GLSM_CTL_STATE_CONTEXT_RESET:
          rglgen_resolve_symbols(hw_render.get_proc_address);
+#if defined(HAVE_GLQ) && defined(HAVE_OPENGLES)
+         *(void**)&glMapBufferOES   = glq_proc("glMapBufferOES", (void*)glMapBufferOES);
+         *(void**)&glUnmapBufferOES = glq_proc("glUnmapBufferOES", (void*)glUnmapBufferOES);
+#endif
          initGLFunctions();
          
          if (window_first > 0) {

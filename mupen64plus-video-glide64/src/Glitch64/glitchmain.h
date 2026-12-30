@@ -64,6 +64,14 @@ void set_depth_shader(void);
 #include <stdio.h>
 #define GL_GLEXT_PROTOTYPES
 #include <glsm/glsmsym.h>
+#include <glsm/glq.h>
+#ifdef HAVE_GLQ
+/* the functions glsm has no version of */
+#define glTexImage2D    glq_glTexImage2D
+#define glTexParameteri glq_glTexParameteri
+#define glGetString     glq_glGetString
+#define glGetIntegerv   glq_glGetIntegerv
+#endif
 
 void init_textures(void);
 void free_textures(void);

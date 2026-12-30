@@ -38,6 +38,8 @@
 #endif
 #include <pthread.h>
 #include <glsm/glsmsym.h>
+#define GLQ_REAL
+#include <glsm/glq.h>
 
 #include "api/m64p_frontend.h"
 #include "api/m64p_types.h"
@@ -482,6 +484,51 @@ static void netplay_join_failed(int code, const char *why)
     environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, NULL);
 }
 
+static void* EmuThreadFunction(void* param);
+
+/* Is the emulator to run on a thread of its own, with the drawing left on the frontend's (glsm/glq.h)? Asked when the game
+ * first runs, and then for the whole play. */
+static bool on_own_thread(void)
+{
+#ifdef HAVE_GLQ
+    static bool wanted;
+    if (!game_thread_entered)
+    {
+        const char *e = getenv("N64_GL_THREAD");
+        wanted = e && *e == '1' && RDP_PLUGIN_IS_GL(current_rdp_type) && !EnableThreadedRenderer;
+    }
+    return wanted;
+#else
+    return false;
+#endif
+}
+
+/* The frontend's thread: runs the emulator until it hands back. */
+static void run_emulator(void)
+{
+#ifdef HAVE_GLQ
+    if (on_own_thread())
+    {
+        glq_enter(EmuThreadFunction);
+        return;
+    }
+#endif
+    co_switch(game_thread);
+}
+
+/* The emulator: hands back to the frontend; with last, the game is over. */
+void leave_emulator(bool last)
+{
+#ifdef HAVE_GLQ
+    if (glq_running())
+    {
+        glq_leave(last);
+        return;
+    }
+#endif
+    co_switch(retro_thread);
+}
+
 static void* EmuThreadFunction(void* param)
 {
     game_thread_entered = true;
@@ -876,9 +923,12 @@ void retro_deinit(void)
        {
            CoreDoCommand(M64CMD_STOP, 0, NULL);
            if (game_thread_entered)
-              co_switch(game_thread); /* Let the core thread finish */
+              run_emulator(); /* Let the core thread finish */
            else if (log_cb)
               log_cb(RETRO_LOG_INFO, CORE_NAME ": the game never ran: nothing to finish\n");
+#ifdef HAVE_GLQ
+           glq_join();
+#endif
            CoreDoCommand(M64CMD_ROM_CLOSE, 0, NULL);
        }
     }
@@ -2284,7 +2334,7 @@ void retro_run (void)
     }
 #endif
 
-    co_switch(game_thread);
+    run_emulator();
 
     /* N64_RDP_ADAPT (dev switch): dento's sleepTime, game time against wall time since the last reset, once a frame. A frame
      * without video (run-ahead's hidden frames) isn't counted; out of +-50 ms (a pause, fast-forward, a state load) it starts over. */
@@ -2677,7 +2727,7 @@ job:
 
    while (!retro_savestate_complete)
    {
-      co_switch(game_thread);
+      run_emulator();
    }
 
    if (RDP_PLUGIN_IS_GL(current_rdp_type))
@@ -2766,7 +2816,7 @@ bool retro_unserialize(const void *data, size_t size)
 
    while (!retro_savestate_complete)
    {
-      co_switch(game_thread);
+      run_emulator();
    }
 
    if (RDP_PLUGIN_IS_GL(current_rdp_type))
@@ -2893,7 +2943,7 @@ void retro_return(void)
 {
     if(!(current_rdp_type == RDP_PLUGIN_GLIDEN64 && EnableThreadedRenderer))
     {
-       co_switch(retro_thread);
+       leave_emulator(false);
     }
 }
 

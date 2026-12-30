@@ -13,6 +13,20 @@
 #include <Graphics/OpenGLContext/GraphicBuffer/GraphicBufferWrapper.h>
 #endif
 
+#ifdef EGL
+#define GLQ_REAL
+#include <glsm/glq.h>
+// With the emulator on its own thread the extensions' functions are queued as glsm's are.
+static void * queuedProcAddress(const char * _name)
+{
+#ifdef HAVE_GLQ
+	return glq_proc(_name, (void*)eglGetProcAddress(_name));
+#else
+	return (void*)eglGetProcAddress(_name);
+#endif
+}
+#endif
+
 using namespace opengl;
 
 static
@@ -130,7 +144,7 @@ void GLInfo::init() {
 		(Utils::isExtensionSupported(*this, "GL_EXT_draw_elements_base_vertex") || numericVersion >= 32);
 #ifdef EGL
 	if (isGLESX && Utils::isExtensionSupported(*this, "GL_EXT_draw_elements_base_vertex") && numericVersion < 32) {
-		ptrDrawRangeElementsBaseVertex = (PFNGLDRAWRANGEELEMENTSBASEVERTEXPROC) eglGetProcAddress("glDrawRangeElementsBaseVertexEXT");
+		ptrDrawRangeElementsBaseVertex = (PFNGLDRAWRANGEELEMENTSBASEVERTEXPROC) queuedProcAddress("glDrawRangeElementsBaseVertexEXT");
 	}
 #endif
 
@@ -163,19 +177,19 @@ void GLInfo::init() {
 	bool ext_draw_buffers_indexed = isGLESX && (Utils::isExtensionSupported(*this, "GL_EXT_draw_buffers_indexed") || numericVersion >= 32);
 #ifdef EGL
 	if (isGLESX && bufferStorage)
-		ptrBufferStorage = (PFNGLBUFFERSTORAGEPROC) eglGetProcAddress("glBufferStorageEXT");
+		ptrBufferStorage = (PFNGLBUFFERSTORAGEPROC) queuedProcAddress("glBufferStorageEXT");
 	if (isGLESX && numericVersion < 32) {
 		if (ext_draw_buffers_indexed) {
-			ptrEnablei = (PFNGLENABLEIPROC) eglGetProcAddress("glEnableiEXT");
-			ptrDisablei = (PFNGLDISABLEIPROC) eglGetProcAddress("glDisableiEXT");
+			ptrEnablei = (PFNGLENABLEIPROC) queuedProcAddress("glEnableiEXT");
+			ptrDisablei = (PFNGLDISABLEIPROC) queuedProcAddress("glDisableiEXT");
 		} else {
 			ptrEnablei = nullptr;
 			ptrDisablei = nullptr;
 		}
 	}
 	if (isGLES2 && shaderStorage) {
-		ptrProgramBinary = (PFNGLPROGRAMBINARYPROC) eglGetProcAddress("glProgramBinaryOES");
-		ptrGetProgramBinary = (PFNGLGETPROGRAMBINARYPROC) eglGetProcAddress("glGetProgramBinaryOES");
+		ptrProgramBinary = (PFNGLPROGRAMBINARYPROC) queuedProcAddress("glProgramBinaryOES");
+		ptrGetProgramBinary = (PFNGLGETPROGRAMBINARYPROC) queuedProcAddress("glGetProgramBinaryOES");
 		ptrProgramParameteri = nullptr;
 	}
 #endif
@@ -267,8 +281,8 @@ void GLInfo::init() {
 #ifdef EGL
 	if (isGLESX)
 	{
-		ptrDebugMessageCallback = (PFNGLDEBUGMESSAGECALLBACKPROC) eglGetProcAddress("glDebugMessageCallbackKHR");
-		ptrDebugMessageControl = (PFNGLDEBUGMESSAGECONTROLPROC) eglGetProcAddress("glDebugMessageControlKHR");
+		ptrDebugMessageCallback = (PFNGLDEBUGMESSAGECALLBACKPROC) queuedProcAddress("glDebugMessageCallbackKHR");
+		ptrDebugMessageControl = (PFNGLDEBUGMESSAGECONTROLPROC) queuedProcAddress("glDebugMessageControlKHR");
 	}
 #endif
 

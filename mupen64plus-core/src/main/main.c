@@ -1871,12 +1871,12 @@ m64p_error main_run(void)
      * Actually never returns.
      * Jump back to frontend for deinit
      */
-    extern cothread_t retro_thread;
+    extern void leave_emulator(bool last);
 
     // For GLN64 Threaded GL we just sanely return, exit sync is handled elsewhere
     if(!(current_rdp_type == RDP_PLUGIN_GLIDEN64 && EnableThreadedRenderer))
     {
-        co_switch(retro_thread);
+        leave_emulator(true);
     }
 
     return M64ERR_SUCCESS;
