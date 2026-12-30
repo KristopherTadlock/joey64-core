@@ -6,6 +6,7 @@
 #include "Framebuffer_glide64.h"
 
 #include <libretro.h>
+#include <glsm/fbcopy.h>
 #include "libretro_private.h"
 
 extern uint8_t microcode[4096];
@@ -1846,6 +1847,11 @@ void ReadSpecialSettings (const char * name)
       settings.frame_buffer |= fb_ref;
    else if (read_always == 0)
       settings.frame_buffer &= ~fb_ref;
+   /* any game may read its picture, and one nobody reads costs next to nothing */
+   if (gfx_plugin_accuracy >= 2 && !(settings.frame_buffer & fb_ref) && fbcopy_available())
+      settings.frame_buffer |= fb_ref_ondemand;
+   else
+      settings.frame_buffer &= ~fb_ref_ondemand;
 
    if (read_back_to_screen == 1)
       settings.frame_buffer |= fb_read_back_to_screen;

@@ -33,6 +33,8 @@ struct fbcopy
    uint32_t args[8];             /* put's */
 };
 
+/* Is it on at all? */
+bool fbcopy_available(void);
 /* False: not this time, copy it yourself. */
 bool fbcopy_start(const struct fbcopy *job);
 /* The game fills words x0 to x1 - 1 of the rows y0 to y1 - 1 of the picture at this address, as it does before it draws

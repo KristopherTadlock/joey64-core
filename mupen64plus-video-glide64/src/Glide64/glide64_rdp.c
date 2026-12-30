@@ -569,7 +569,7 @@ void glide64ProcessDList(void)
   settings.frame_buffer |= without;
   /* the subscreen-delay white copy was the frame-skipping path's; with a
    * frame presented every VI it never applies */
-  if (settings.frame_buffer & fb_ref)
+  if (settings.frame_buffer & (fb_ref | fb_ref_ondemand))
     CopyFrameBuffer();
 
   if ((settings.hacks&hack_TGR2) && rdp.vi_org_reg != *gfx_info.VI_ORIGIN_REG && CI_SET)

@@ -326,6 +326,11 @@ static bool overlap(const struct slot *s, uint32_t first, uint32_t last)
    return s->locked && s->first < last && first < s->last;
 }
 
+bool fbcopy_available(void)
+{
+   return on > 0 || (on < 0 && begin());
+}
+
 bool fbcopy_start(const struct fbcopy *job)
 {
    const uint32_t end = job->address + job->row_bytes * job->rows;
@@ -335,7 +340,7 @@ bool fbcopy_start(const struct fbcopy *job)
    struct buffer *buffer;
    unsigned i;
 
-   if (on == 0 || (on < 0 && !begin()))
+   if (!fbcopy_available())
       return false;
    first = (uint32_t)((job->address + page - 1) & ~(page - 1));
    last  = (uint32_t)(end & ~(page - 1));

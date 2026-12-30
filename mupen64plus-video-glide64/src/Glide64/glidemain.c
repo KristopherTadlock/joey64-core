@@ -223,7 +223,7 @@ int glide64InitGfx(void)
    }
 
    /* frame buffer copies to RDRAM scale down on the GPU */
-   if (settings.frame_buffer & (fb_emulation | fb_ref))
+   if (settings.frame_buffer & (fb_emulation | fb_ref | fb_ref_ondemand))
       grLfbReadScaledInit();
 
    InitCombine();

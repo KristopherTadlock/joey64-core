@@ -102,6 +102,7 @@ extern uint32_t gfx_plugin_accuracy;
 #define  fb_hwfbe                (1<<1)   //hardware frame buffer emualtion
 #define  fb_motionblur           (1<<2)   //emulate motion blur
 #define  fb_ref                  (1<<3)   //read every frame
+#define  fb_ref_ondemand         (1<<30)  //the same, for the games that aren't known to need it (glsm/fbcopy.h)
 #define  fb_read_alpha           (1<<4)   //read alpha
 #define  fb_hwfbe_buf_clear      (1<<5)   //clear auxiliary texture frame buffers
 #define  fb_depth_render         (1<<6)   //enable software depth render
