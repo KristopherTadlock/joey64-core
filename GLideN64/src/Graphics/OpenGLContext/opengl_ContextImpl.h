@@ -124,6 +124,8 @@ namespace opengl {
 
 		bool saveShadersStorage(const graphics::Combiners & _combiners) override;
 
+		bool saveCombinerKeys(const graphics::Combiners & _combiners) override;
+
 		bool loadShadersStorage(graphics::Combiners & _combiners) override;
 
 		graphics::ShaderProgram * createDepthFogShader() override;

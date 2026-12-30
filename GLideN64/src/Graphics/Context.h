@@ -247,6 +247,8 @@ namespace graphics {
 
 		bool saveShadersStorage(const Combiners & _combiners);
 
+		bool saveCombinerKeys(const Combiners & _combiners);
+
 		bool loadShadersStorage(Combiners & _combiners);
 
 		ShaderProgram * createDepthFogShader();

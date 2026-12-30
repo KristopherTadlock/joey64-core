@@ -16,8 +16,10 @@ namespace glsl {
 
 		bool loadShadersStorage(graphics::Combiners & _combiners);
 
+		// Only the keys: cheap enough for the middle of the game, so that a play that doesn't end well leaves them.
+		bool saveCombinerKeys(const graphics::Combiners & _combiners) const;
+
 	private:
-		bool _saveCombinerKeys(const graphics::Combiners & _combiners) const;
 		bool _loadFromCombinerKeys(graphics::Combiners & _combiners);
 
 		const u32 m_formatVersion = 0x3CU;

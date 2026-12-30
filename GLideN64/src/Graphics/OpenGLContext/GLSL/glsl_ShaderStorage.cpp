@@ -1,6 +1,7 @@
 #include <fstream>
 #include <assert.h>
 #include <cstdlib>
+#include <cstdio>
 #include <cstring>
 #include <algorithm>
 #include <iomanip>
@@ -81,15 +82,11 @@ line_2 Hardware per pixel lighting support flag
 line_3 Count - numbers of combiners keys in hex form
 line_4..line_Count+3  combiners keys in hex form, one key per line
 */
-bool ShaderStorage::_saveCombinerKeys(const graphics::Combiners & _combiners) const
+bool ShaderStorage::saveCombinerKeys(const graphics::Combiners & _combiners) const
 {
-	std::string keysFileName = getStorageFileName(m_glinfo, "keys");
-
-#if defined(OS_WINDOWS) && !defined(MINGW)
-	std::ofstream keysOut(keysFileName, std::ofstream::trunc);
-#else
-	std::ofstream keysOut(keysFileName.c_str(), std::ofstream::trunc);
-#endif
+	const std::string keysFileName = getStorageFileName(m_glinfo, "keys");
+	const std::string newFileName = keysFileName + ".new";
+	std::ofstream keysOut(newFileName.c_str(), std::ofstream::trunc);
 	if (!keysOut)
 		return false;
 
@@ -107,9 +104,13 @@ bool ShaderStorage::_saveCombinerKeys(const graphics::Combiners & _combiners) co
 	for (u64 key : keysData)
 		keysOut << "0x" << std::hex << std::setfill('0') << std::setw(16) << key << "\n";
 
-	keysOut.flush();
 	keysOut.close();
-	return true;
+	if (keysOut.fail())
+		return false;
+#ifdef OS_WINDOWS
+	std::remove(keysFileName.c_str());
+#endif
+	return std::rename(newFileName.c_str(), keysFileName.c_str()) == 0;
 }
 
 /*
@@ -125,7 +126,7 @@ shaders in binary form
 */
 bool ShaderStorage::saveShadersStorage(const graphics::Combiners & _combiners) const
 {
-	if (!_saveCombinerKeys(_combiners))
+	if (!saveCombinerKeys(_combiners))
 		return false;
 
 	if (gfxContext.isCombinerProgramBuilderObsolete())
@@ -279,9 +280,13 @@ bool ShaderStorage::_loadFromCombinerKeys(graphics::Combiners & _combiners)
 	f32 progress = 0.0f;
 	f32 percents = percent;
 	u64 mux;
+	const size_t alreadyThere = _combiners.size();
 	for (u32 i = 0; i < szCombiners; ++i) {
-		fin >> std::hex >> mux;
+		if (!(fin >> std::hex >> mux))
+			break;
 		CombinerKey key(mux, false);
+		if (_combiners.find(key) != _combiners.end())
+			continue;
 		if (!useGlobalHWLSuport)
 			GBI.setHWLSupported(key.isHWLSupported());
 		graphics::CombinerProgram * pCombiner = Combiner_Compile(key);
@@ -308,7 +313,7 @@ bool ShaderStorage::_loadFromCombinerKeys(graphics::Combiners & _combiners)
 		return false;
 	}
 
-	if (graphics::Context::ShaderProgramBinary)
+	if (graphics::Context::ShaderProgramBinary && _combiners.size() > alreadyThere)
 		// Restore shaders storage
 		return saveShadersStorage(_combiners);
 
@@ -424,7 +429,11 @@ bool ShaderStorage::loadShadersStorage(graphics::Combiners & _combiners)
 
 	fin.close();
 	displayLoadProgress(L"");
-	return !opengl::Utils::isGLError();
+	if (opengl::Utils::isGLError())
+		return false;
+	// Those of a play that didn't end well
+	_loadFromCombinerKeys(_combiners);
+	return true;
 }
 
 

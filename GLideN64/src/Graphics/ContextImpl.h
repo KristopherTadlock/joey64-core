@@ -58,6 +58,7 @@ namespace graphics {
 		virtual void getCompiledCombinerPrograms(Combiners & _compiled, bool _wait) = 0;
 		virtual void dropPendingCombinerPrograms() = 0;
 		virtual bool saveShadersStorage(const Combiners & _combiners) = 0;
+		virtual bool saveCombinerKeys(const Combiners & _combiners) = 0;
 		virtual bool loadShadersStorage(Combiners & _combiners) = 0;
 		virtual ShaderProgram * createDepthFogShader() = 0;
 		virtual TexrectDrawerShaderProgram * createTexrectDrawerDrawShader() = 0;

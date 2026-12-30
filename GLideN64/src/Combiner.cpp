@@ -346,6 +346,8 @@ void CombinerInfo::setCombine(u64 _mux )
 	m_pCurrent->update(true);
 	m_combiners[m_pCurrent->getKey()] = m_pCurrent;
 	m_bChanged = true;
+	if (config.generalEmulation.enableShadersStorage != 0)
+		gfxContext.saveCombinerKeys(m_combiners);
 }
 
 void CombinerInfo::processPendingCombiners(bool _wait)

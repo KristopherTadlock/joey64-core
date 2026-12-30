@@ -289,6 +289,11 @@ bool Context::saveShadersStorage(const Combiners & _combiners)
 	return m_impl->saveShadersStorage(_combiners);
 }
 
+bool Context::saveCombinerKeys(const Combiners & _combiners)
+{
+	return m_impl->saveCombinerKeys(_combiners);
+}
+
 bool Context::loadShadersStorage(Combiners & _combiners)
 {
 	return m_impl->loadShadersStorage(_combiners);

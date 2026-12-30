@@ -578,6 +578,8 @@ struct retro_core_option_v2_definition option_defs_us[] = {
         },
         "False"
     },
+#endif
+#ifndef VC
     {
         CORE_NAME "-EnableShadersStorage",
         "Cache GPU Shaders",
@@ -590,7 +592,11 @@ struct retro_core_option_v2_definition option_defs_us[] = {
             {"True", NULL},
             { NULL, NULL },
         },
+#ifdef ANDROID /* not tried there on OpenGL ES yet */
+        "False"
+#else
         "True"
+#endif
     },
 #endif
     {

@@ -448,6 +448,12 @@ bool ContextImpl::saveShadersStorage(const graphics::Combiners & _combiners)
 	return storage.saveShadersStorage(_combiners);
 }
 
+bool ContextImpl::saveCombinerKeys(const graphics::Combiners & _combiners)
+{
+	glsl::ShaderStorage storage(m_glInfo, m_cachedFunctions->getCachedUseProgram());
+	return storage.saveCombinerKeys(_combiners);
+}
+
 bool ContextImpl::loadShadersStorage(graphics::Combiners & _combiners)
 {
 	glsl::ShaderStorage storage(m_glInfo, m_cachedFunctions->getCachedUseProgram());
