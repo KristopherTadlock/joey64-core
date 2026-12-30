@@ -30,6 +30,7 @@ bool fbcopy_fill(uint32_t address, uint32_t row_bytes, uint32_t x0, uint32_t y0,
 #define FILLS        1024          /* F-Zero X fills more than 64 boxes on its machine selection */
 #define EDGES        3             /* copies until the GPU has surely finished one */
 #define BUFFERS      (SLOTS + EDGES + 1)
+#define PART         16384         /* the largest page there is */
 #define ALWAYS_READ  8             /* read this many times in a row: */
 #define LEFT_ALONE   300           /* so many copies are the caller's */
 
@@ -53,6 +54,7 @@ struct edge
    uint8_t *pixels;
    size_t pixels_bytes;
    uint64_t ticket;
+   uint8_t was[2][PART];           /* the parts outside the locked pages, as they were (keep_parts) */
 };
 
 struct fill { uint32_t x0, y0, x1, y1, value; };
@@ -69,6 +71,7 @@ struct slot
    unsigned fill_count;
    unsigned reads, left_alone;
    unsigned time;
+   uint8_t was[2][PART];
 };
 
 /* The small pictures, one below the other in one picture */
@@ -129,6 +132,70 @@ static bool room(uint8_t **pixels, size_t *have, size_t bytes)
    *pixels = (uint8_t*)malloc(bytes);
    *have   = *pixels ? bytes : 0;
    return *pixels != NULL;
+}
+
+/* The two parts of a picture outside its locked pages. A game that has done with a picture loads something else there, and
+ * nothing says so: GoldenEye's levels go where its menu was, and the menu, put there late, went over the level's objects.
+ * So a part is kept as it was when the picture was taken, and one that has changed since is the game's. */
+static void part_of(const struct fbcopy *job, uint32_t first, uint32_t last, unsigned i, uint32_t *from, uint32_t *to)
+{
+   *from = i == 0 ? job->address : last;
+   *to   = i == 0 ? first : job->address + job->row_bytes * job->rows;
+}
+
+static void keep_parts(const struct fbcopy *job, uint32_t first, uint32_t last, uint8_t was[2][PART])
+{
+   unsigned i;
+   for (i = 0; i < 2; i++)
+   {
+      uint32_t from, to;
+      part_of(job, first, last, i, &from, &to);
+      memcpy(was[i], job->rdram + from, to - from);
+   }
+}
+
+static bool part_kept(const struct fbcopy *job, uint32_t first, uint32_t last, uint8_t was[2][PART], unsigned i)
+{
+   uint32_t from, to;
+   part_of(job, first, last, i, &from, &to);
+   return memcmp(was[i], job->rdram + from, to - from) == 0;
+}
+
+/* Around a write of our own to the parts of the pictures at an address: which were as kept, and those kept again. */
+static uint32_t parts_before(uint32_t address)
+{
+   uint32_t kept = 0;
+   unsigned i;
+   for (i = 0; i < 2 * SLOTS; i++)
+   {
+      struct slot *s = &slots[i / 2];
+      if (s->locked && s->job.address == address && part_kept(&s->job, s->first, s->last, s->was, i % 2))
+         kept |= 1u << i;
+   }
+   for (i = 0; i < 2 * EDGES; i++)
+   {
+      struct edge *e = &edges[i / 2];
+      if (e->used && e->job.address == address && part_kept(&e->job, e->first, e->last, e->was, i % 2))
+         kept |= 1u << (2 * SLOTS + i);
+   }
+   return kept;
+}
+
+static void parts_after(uint32_t kept)
+{
+   unsigned i;
+   for (i = 0; i < 2 * (SLOTS + EDGES); i++)
+   {
+      const bool slot = i < 2 * SLOTS;
+      struct slot *s  = &slots[slot ? i / 2 : 0];
+      struct edge *e  = &edges[slot ? 0 : i / 2 - SLOTS];
+      const struct fbcopy *job = slot ? &s->job : &e->job;
+      uint32_t from, to;
+      if (!(kept & (1u << i)))
+         continue;
+      part_of(job, slot ? s->first : e->first, slot ? s->last : e->last, i % 2, &from, &to);
+      memcpy(slot ? s->was[i % 2] : e->was[i % 2], job->rdram + from, to - from);
+   }
 }
 
 static struct buffer *free_buffer(int w)
@@ -217,6 +284,9 @@ static void land(struct slot *s)
 {
    const struct fbcopy job = s->job;
    struct buffer *buffer = s->buffer;
+   const uint32_t first = s->first, last = s->last;
+   bool theirs[2];
+   unsigned i;
    unlock(s);
    if (!glq_ready() || !room(&s->pixels, &s->pixels_bytes, row_bytes(&job) * job.h))
    {
@@ -228,10 +298,20 @@ static void land(struct slot *s)
    s->reads++;
    drop_edges(job.address);
    glq_wait(fetch(&job, buffer, s->pixels, 0, job.rows));
+   for (i = 0; i < 2; i++)
+      theirs[i] = !part_kept(&job, first, last, s->was, i);
+   keep_parts(&job, first, last, s->was);
    job.put(&job, s->pixels, 0, job.rows, job.rdram + job.address);
    if (job.done)
       job.done(&job);
    do_fills(s, job.address, job.address + job.row_bytes * job.rows);
+   for (i = 0; i < 2; i++)
+   {
+      uint32_t from, to;
+      part_of(&job, first, last, i, &from, &to);
+      if (theirs[i])
+         memcpy(job.rdram + from, s->was[i], to - from);
+   }
 }
 
 static bool in_small(uint32_t first, uint32_t last)
@@ -380,12 +460,13 @@ static bool begin(void)
 }
 
 /* The part of the picture outside the locked pages, from its last read-back. */
-static void write_edges(const struct edge *s)
+static void write_edges(struct edge *s)
 {
    const struct fbcopy *job = &s->job;
    const struct slot *newest = at_address(job->address);
    const uint32_t end = job->address + job->row_bytes * job->rows;
    const uint32_t part[2][2] = { { job->address, s->first }, { s->last, end } };
+   const uint32_t kept = parts_before(job->address);
    unsigned i;
    for (i = 0; i < 2; i++)
    {
@@ -394,7 +475,8 @@ static void write_edges(const struct edge *s)
       const uint32_t y1 = (to - job->address + job->row_bytes - 1) / job->row_bytes;
       uint32_t rows[(65536 + 2 * 8192) / 4];
       uint8_t *row0;
-      if (to <= from || (y1 - y0) * job->row_bytes + 8 > sizeof(rows))
+      if (to <= from || (y1 - y0) * job->row_bytes + 8 > sizeof(rows) ||
+            !part_kept(job, s->first, s->last, s->was, i))
          continue;
       /* With RDRAM's place in a word: pixels are swapped in there. */
       row0 = (uint8_t*)rows + ((job->address + y0 * job->row_bytes) & 7);
@@ -404,6 +486,7 @@ static void write_edges(const struct edge *s)
       if (newest && newest->locked)
          do_fills(newest, from, to);
    }
+   parts_after(kept);
 }
 
 static void fetch_edges(struct edge *e)
@@ -447,7 +530,7 @@ bool fbcopy_start(const struct fbcopy *job)
       return false;
    first = (uint32_t)((job->address + page - 1) & ~(page - 1));
    last  = (uint32_t)(end & ~(page - 1));
-   if (job->rows == 0 || last <= first || job->rows > (uint32_t)job->h || (job->row_bytes & 3))
+   if (page > PART || job->rows == 0 || last <= first || job->rows > (uint32_t)job->h || (job->row_bytes & 3))
    {
       refused++;
       return false;
@@ -530,6 +613,7 @@ bool fbcopy_start(const struct fbcopy *job)
    s->fill_count = 0;
    s->locked = true;
    s->buffer = buffer;
+   keep_parts(job, first, last, s->was);
    buffer->users++;
    protect(s, PROT_NONE);
    if (first > job->address || last < end)
@@ -541,6 +625,7 @@ bool fbcopy_start(const struct fbcopy *job)
       e->first    = first;
       e->last     = last;
       e->buffer   = buffer;
+      keep_parts(job, first, last, e->was);
       buffer->users++;
    }
    if (++copies % 25 == 0)
@@ -612,6 +697,7 @@ bool fbcopy_fill(uint32_t address, uint32_t row_bytes, uint32_t x0, uint32_t y0,
    {
       struct slot *s = &slots[i];
       struct fill *f;
+      uint32_t kept;
       if (!s->locked || s->job.address != address)
          continue;
       if (s->job.row_bytes != row_bytes || y1 > s->job.rows || x1 * 4 > row_bytes || (address & 3) || s->fill_count == FILLS)
@@ -622,8 +708,10 @@ bool fbcopy_fill(uint32_t address, uint32_t row_bytes, uint32_t x0, uint32_t y0,
       f->x1 = x1;
       f->y1 = y1;
       f->value = value;
+      kept = parts_before(address);
       do_fill(&s->job, f, address, s->first);
       do_fill(&s->job, f, s->last, address + row_bytes * s->job.rows);
+      parts_after(kept);
       return true;
    }
    return false;
