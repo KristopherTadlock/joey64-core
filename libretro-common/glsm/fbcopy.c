@@ -25,7 +25,7 @@ bool fbcopy_fill(uint32_t address, uint32_t row_bytes, uint32_t x0, uint32_t y0,
 #include <unistd.h>
 
 #define SLOTS        8
-#define FILLS        64
+#define FILLS        1024          /* F-Zero X fills more than 64 boxes on its machine selection */
 #define EDGES        3             /* copies until the GPU has surely finished one */
 #define BUFFERS      (SLOTS + EDGES + 1)
 #define ALWAYS_READ  8             /* read this many times in a row: */
@@ -245,6 +245,14 @@ static void handler(int sig, siginfo_t *info, void *context)
             const uintptr_t base = dladdr((void*)handler, &lib) ? (uintptr_t)lib.dli_fbase : 0;
             fprintf(stderr, "picture %x read at +%x by %lx from %lx\n", s->job.address,
                   (unsigned)(at - s->job.rdram - s->job.address), (long)(m->pc - base), (long)(m->regs[30] - base));
+         }
+#elif defined(__x86_64__) && defined(REG_RIP)
+         if (talk && landings < 40)
+         {
+            Dl_info lib;
+            const uintptr_t base = dladdr((void*)handler, &lib) ? (uintptr_t)lib.dli_fbase : 0;
+            fprintf(stderr, "picture %x read at +%x by %lx\n", s->job.address, (unsigned)(at - s->job.rdram - s->job.address),
+                  (long)(((ucontext_t*)context)->uc_mcontext.gregs[REG_RIP] - base));
          }
 #endif
          land(s);
