@@ -64,7 +64,9 @@ void set_depth_shader(void);
 #include <stdio.h>
 #define GL_GLEXT_PROTOTYPES
 #include <glsm/glsmsym.h>
+#define GLQ_REAL                  /* the other calls stay glsm's */
 #include <glsm/glq.h>
+#undef GLQ_REAL
 #ifdef HAVE_GLQ
 /* the functions glsm has no version of */
 #define glTexImage2D    glq_glTexImage2D
