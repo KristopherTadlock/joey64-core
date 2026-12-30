@@ -104,6 +104,22 @@ struct retro_core_option_v2_definition option_defs_us[] = {
         "automatic"
     },
     {
+        CORE_NAME "-glide64-accuracy",
+        "Glide64 Accuracy",
+        NULL,
+        "(Glide64) How much of the picture is copied back for the game to read. Lower is faster; effects that need it go missing.",
+        NULL,
+        NULL,
+        {
+            {"veryhigh", "Very High"},
+            {"high", "High"},
+            {"medium", "Medium"},
+            {"low", "Low"},
+            { NULL, NULL },
+        },
+        "high"
+    },
+    {
         CORE_NAME "-glide64-vbo",
         "Glide64 Vertex Buffer",
         NULL,

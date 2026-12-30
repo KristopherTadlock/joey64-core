@@ -16,6 +16,10 @@
 
 uint32_t screen_aspectmodehint = 0;
 
+/* decals are pulled towards the eye by this, as parallel-n64 does */
+float polygonOffsetFactor = -3.0f;
+float polygonOffsetUnits  = -3.0f;
+
 uint32_t g64_fbo = 0;
 static GLuint target_color, target_depth;
 static int target_w, target_h;
@@ -112,4 +116,10 @@ void glide64ReadScreen2(void *dest, int *w, int *h, int front)
    (void)dest; (void)front;
    if (w) *w = target_w;
    if (h) *h = target_h;
+}
+
+/* The app looks for this name in the core to know it can offer Glide64 (CoreFeatures.kt) */
+__attribute__((visibility("default"))) int joey64_glide64(void)
+{
+   return 1;
 }

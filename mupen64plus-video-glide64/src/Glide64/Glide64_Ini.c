@@ -9,7 +9,8 @@
 #include "libretro_private.h"
 
 extern uint8_t microcode[4096];
-extern uint32_t gfx_plugin_accuracy;
+/* how much of the frame goes back to the game memory: 3 all, 2 as the game list says, 1 less, 0 never */
+uint32_t gfx_plugin_accuracy = 2;
 extern SETTINGS settings;
 
 
@@ -1772,6 +1773,12 @@ void ReadSpecialSettings (const char * name)
       settings.hacks |= hack_PPL;
    else if (strstr(name, (const char *)"WIN BACK") || strstr(name, (const char *)"OPERATION WINBACK"))
       settings.hacks |= hack_Winback;
+
+   var.key = "mupen64plus-glide64-accuracy";
+   var.value = NULL;
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+      gfx_plugin_accuracy = !strcmp(var.value, "veryhigh") ? 3 : !strcmp(var.value, "medium") ? 1
+         : !strcmp(var.value, "low") ? 0 : 2;
 
    switch (gfx_plugin_accuracy)
    {

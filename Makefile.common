@@ -510,6 +510,7 @@ endif
 HAVE_GLIDE64 ?= 1
 ifeq ($(HAVE_GLIDE64),1)
 	COREFLAGS += -DHAVE_GLIDE64
+	SOURCES_C += $(LIBRETRO_COMM_DIR)/encodings/encoding_crc32.c
 	SOURCES_C += $(VIDEODIR_GLIDE64)/g64_port.c \
 		$(addprefix $(VIDEODIR_GLIDE64)/Graphics/, 3dmaths.c plugins.c rdp_coverage.c HLE/Microcode/Fast3D.c \
 			RDP/gDP_funcs_C.c RDP/gDP_state.c RDP/RDP_state.c RDP/rdp_triangle.c \

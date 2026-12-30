@@ -94,17 +94,8 @@ uint32_t grSstWinOpen(void)
    if (isExtensionSupported("GL_EXT_packed_pixels") != 0)
       packed_pixels_support = 1;
 
-   if (gl_check_capability(GL_CAPS_FULL_NPOT_SUPPORT))
-   {
-      printf("GL_ARB_texture_non_power_of_two supported.\n");
-      npot_support = 1;
-   }
-
-   if (gl_check_capability(GL_CAPS_BGRA8888))
-   {
-      printf("GL_EXT_texture_format_BGRA8888 supported.\n");
-      bgra8888_support = 1;
-   }
+   npot_support     = 1; /* GLES 3 has it */
+   bgra8888_support = isExtensionSupported("GL_EXT_texture_format_BGRA8888") != 0;
 
    init_geometry();
    init_combiner();
