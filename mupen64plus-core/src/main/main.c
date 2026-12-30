@@ -271,7 +271,8 @@ static void main_check_inputs(void)
 #ifdef WITH_LIRC
     lircCheckInput();
 #endif
-    if(!(current_rdp_type == RDP_PLUGIN_GLIDEN64 && EnableThreadedRenderer))
+    extern bool joey64_polls(void);
+    if(!(current_rdp_type == RDP_PLUGIN_GLIDEN64 && EnableThreadedRenderer) && !joey64_polls())
     {
         // Input Polling will be forced to early if Threaded GLideN64
         poll_cb();

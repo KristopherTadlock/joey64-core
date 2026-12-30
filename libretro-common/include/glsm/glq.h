@@ -5,8 +5,10 @@
  *
  * The emulator runs on a thread of its own. The GL functions glsm calls are queued there, and the frontend's thread, whose
  * GL context it is, carries them out inside retro_run while the emulator goes on. retro_run returns when the emulator has
- * reached the end of its frame and the queue is empty, so nothing changes for the frontend, and the two never run at once
- * outside retro_run. Functions with an answer wait for it. */
+ * reached the end of its frame and the queue is empty. Functions with an answer wait for it.
+ *
+ * Then the emulator stands still, unless it is told to go on with the next frame (glq_go) while the frontend shows this one.
+ * A heavy frame that is followed by a light one can so take longer than a picture is on the screen. */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -30,6 +32,16 @@ void glq_leave(bool last);
 bool glq_running(void);
 /* After the last glq_leave. */
 void glq_join(void);
+/* The frontend's thread, the emulator standing still: on with the next frame, which the next glq_enter waits for. */
+void glq_go(void);
+/* The frontend's thread: until the emulator stands still, at the end of a frame. If it was one of glq_go's the next
+ * glq_enter only hands it over, unless it is dropped. */
+void glq_settle(void);
+void glq_drop(void);
+/* Did glq_go start the frame the emulator is in, or was in last? */
+bool glq_ahead(void);
+/* Does the next glq_enter start a frame? */
+bool glq_idle(void);
 /* Is the emulator running at this moment, on its own thread? */
 bool glq_working(void);
 /* May this thread queue calls here? Not in the middle of queueing one. */

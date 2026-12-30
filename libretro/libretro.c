@@ -510,6 +510,86 @@ static bool on_own_thread(void)
 #endif
 }
 
+/* ---- the emulator ahead of the picture (glsm/glq.h) ----
+ *
+ * joey64_frame_hook: the frontend's function, called inside retro_run on its own thread at the end of each frame, before the
+ * picture is shown. The emulator stands still: this is the time to look at its memory. With true from it the emulator goes
+ * on with the next frame at once, and what the frontend does until the next retro_run, waiting for the screen above all,
+ * takes nothing from that frame's time. The functions that change or save the game wait for the end of that frame first.
+ * Only the GL plugins on two threads call it.
+ *
+ * The next frame's buttons are then read before the wait and not after it, so this is for games that need it: those with a
+ * frame of over 12 ms in the last two seconds. N64_GL_AHEAD=0: never, 1: always. */
+#define HEAVY_FRAME_MS   12
+#define HEAVY_FOR_FRAMES 120
+static bool (*frame_hook)(void);
+static double frame_began, frame_ms;   /* on the emulator's thread */
+static bool picture_done;              /* the frame's, set by the emulator as it hands back */
+
+__attribute__((visibility("default"))) void joey64_frame_hook(bool (*hook)(void))
+{
+    frame_hook = hook;
+}
+
+static double now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
+}
+
+/* Before anything that needs the emulator to stand still. */
+static void settle(void)
+{
+#ifdef HAVE_GLQ
+    glq_settle();
+#endif
+}
+
+/* The buttons are read by the frontend's thread, just before a frame starts. */
+bool joey64_polls(void)
+{
+#ifdef HAVE_GLQ
+    return glq_running();
+#else
+    return false;
+#endif
+}
+
+/* The sound of a frame the frontend hasn't asked for yet is kept until it does. */
+static int16_t *kept_sound;
+static size_t kept_frames, kept_room;
+
+size_t joey64_sound(const int16_t *data, size_t frames)
+{
+#ifdef HAVE_GLQ
+    if (glq_running() && glq_ahead())
+    {
+        if (kept_frames + frames > kept_room)
+        {
+            const size_t room = (kept_frames + frames) * 2;
+            int16_t *more     = (int16_t*)realloc(kept_sound, room * 2 * sizeof(int16_t));
+            if (!more)
+                return frames;
+            kept_sound = more;
+            kept_room  = room;
+        }
+        memcpy(kept_sound + kept_frames * 2, data, frames * 2 * sizeof(int16_t));
+        kept_frames += frames;
+        return frames;
+    }
+#endif
+    return audio_batch_cb(data, frames);
+}
+
+static void play_kept_sound(void)
+{
+    size_t at = 0;
+    while (at < kept_frames)
+        at += audio_batch_cb(kept_sound + at * 2, kept_frames - at);
+    kept_frames = 0;
+}
+
 /* The frontend's thread: runs the emulator until it hands back. */
 static void run_emulator(void)
 {
@@ -529,7 +609,14 @@ void leave_emulator(bool last)
 #ifdef HAVE_GLQ
     if (glq_running())
     {
+        /* On this side, so that they are in order with the frame's own GL calls */
+        glsm_ctl(GLSM_CTL_STATE_UNBIND, NULL);
+        picture_done         = libretro_swap_buffer;
+        libretro_swap_buffer = false;
+        frame_ms             = now_ms() - frame_began;
         glq_leave(last);
+        frame_began          = now_ms();
+        glsm_ctl(GLSM_CTL_STATE_BIND, NULL);
         return;
     }
 #endif
@@ -539,6 +626,10 @@ void leave_emulator(bool last)
 static void* EmuThreadFunction(void* param)
 {
     game_thread_entered = true;
+#ifdef HAVE_GLQ
+    if (glq_running())
+        glsm_ctl(GLSM_CTL_STATE_BIND, NULL);
+#endif
     uint32_t netplay_port = 0;
     uint16_t netplay_player = 1;
     char netplay_host[256] = "";
@@ -926,6 +1017,10 @@ void retro_deinit(void)
     // Prevent yield to game_thread on unsuccessful context request
     if(load_game_successful)
     {
+       settle();
+#ifdef HAVE_GLQ
+       glq_drop();
+#endif
        if(!(current_rdp_type == RDP_PLUGIN_GLIDEN64 && EnableThreadedRenderer))
        {
            CoreDoCommand(M64CMD_STOP, 0, NULL);
@@ -935,6 +1030,7 @@ void retro_deinit(void)
               log_cb(RETRO_LOG_INFO, CORE_NAME ": the game never ran: nothing to finish\n");
 #ifdef HAVE_GLQ
            glq_join();
+           kept_frames = 0;
 #endif
            CoreDoCommand(M64CMD_ROM_CLOSE, 0, NULL);
        }
@@ -2026,6 +2122,7 @@ static void format_saved_memory(void)
 
 void context_reset(void)
 {
+    settle();
     if(RDP_PLUGIN_IS_GL(current_rdp_type))
     {
        log_cb(RETRO_LOG_DEBUG, CORE_NAME ": context_reset()\n");
@@ -2053,6 +2150,7 @@ void context_reset(void)
 
 static void context_destroy(void)
 {
+    settle();
     if(RDP_PLUGIN_IS_GL(current_rdp_type))
     {
        glbg_stop();
@@ -2254,6 +2352,7 @@ bool retro_load_game(const struct retro_game_info *game)
 
 void retro_unload_game(void)
 {
+    settle();
     savestates_ra_release();
     if(current_rdp_type == RDP_PLUGIN_GLIDEN64 && EnableThreadedRenderer)
     {
@@ -2310,15 +2409,64 @@ static void pgo_flush(void)
         rename(tmp, final_path);
 }
 
+#ifdef HAVE_GLQ
+/* retro_run with the emulator on its own thread */
+static void run_on_two_threads(void)
+{
+    static int may = -1, heavy;
+    bool shown, go, began_here;
+    double began;
+    if (may < 0)
+    {
+        const char *e = getenv("N64_GL_AHEAD");
+        may = e && *e == '0' ? 0 : e && *e == '1' ? 1 : 2;
+    }
+    fbcopy_drawer();
+    began_here = glq_idle();
+    if (began_here)
+        poll_cb();
+    began = now_ms();
+    run_emulator();
+    if (frame_ms > HEAVY_FRAME_MS || (began_here && now_ms() - began > HEAVY_FRAME_MS))
+        heavy = HEAVY_FOR_FRAMES;
+    else if (heavy)
+        heavy--;
+    shown        = picture_done;
+    picture_done = false;
+    play_kept_sound();
+    go = frame_hook && frame_hook();
+    if (go && (may == 1 || (may && heavy)))
+    {
+        poll_cb();
+        glq_go();
+    }
+    if (shown)
+        video_cb(RETRO_HW_FRAME_BUFFER_VALID, retro_screen_width, retro_screen_height, 0);
+    else if (EnableFrameDuping)
+        video_cb(NULL, retro_screen_width, retro_screen_height, screen_pitch);
+}
+#endif
+
 void retro_run (void)
 {
-    libretro_swap_buffer = false;
     static bool updated = false;
 
     pgo_flush();
 
     if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
+    {
+       settle();
        update_variables(false);
+    }
+
+#ifdef HAVE_GLQ
+    if (on_own_thread())
+    {
+       run_on_two_threads();
+       return;
+    }
+#endif
+    libretro_swap_buffer = false;
 
     if(RDP_PLUGIN_IS_GL(current_rdp_type))
     {
@@ -2410,6 +2558,7 @@ void retro_run (void)
 
 void retro_reset (void)
 {
+    settle();
     /* Joey64 (2026-11-16): a hard reset (power off and on), not the Reset button's soft one. The soft reset raises the
      * pre-NMI interrupt and lets the game run half a second before the NMI reboots it; with parallel-RSP a game's RSP
      * task could then loop inside one recompiled block forever (no CP0 read, so no yield), the CPU never ran again
@@ -2423,6 +2572,7 @@ void retro_reset (void)
 
 void *retro_get_memory_data(unsigned type)
 {
+    settle();
     switch (type)
     {
         case RETRO_MEMORY_SYSTEM_RAM: return g_dev.rdram.dram;
@@ -2631,6 +2781,7 @@ bool retro_serialize(void *data, size_t size)
 {
    if (initializing)
       return false;
+   settle();
    /* both ways below write the whole state into data (audit 3 L3: a guard, the host always passes this size) */
    if (!data || size < retro_serialize_size())
       return false;
@@ -2750,10 +2901,20 @@ job:
    return !!retro_savestate_result;
 }
 
+/* The frame the emulator was ahead with is not the loaded state's. */
+static void forget_frame(void)
+{
+#ifdef HAVE_GLQ
+   glq_drop();
+   kept_frames = 0;
+#endif
+}
+
 bool retro_unserialize(const void *data, size_t size)
 {
    if (initializing)
       return false;
+   settle();
 
    /* the loader copies a 44-byte header (magic, version, ROM MD5) from data without knowing its size */
    if (!data || size < 44 || memcmp(data, "M64+SAVE", 8) != 0)
@@ -2808,6 +2969,8 @@ bool retro_unserialize(const void *data, size_t size)
          glsm_ctl(GLSM_CTL_STATE_UNBIND, NULL);
       retro_savestate_complete = true;
       retro_savestate_result = ret;
+      if (ret)
+         forget_frame();
       return ret != 0;
    }
 
@@ -2835,6 +2998,8 @@ bool retro_unserialize(const void *data, size_t size)
    {
       glsm_ctl(GLSM_CTL_STATE_UNBIND, NULL);
    }
+   if (retro_savestate_result)
+      forget_frame();
 
    /* the load's own result (0 for another ROM's state or an incompatible version), as retro_serialize does */
    return !!retro_savestate_result;
@@ -2872,6 +3037,7 @@ unsigned retro_api_version(void) { return RETRO_API_VERSION; }
 
 void retro_cheat_reset(void)
 {
+    settle();
     cheat_delete_all(&g_cheat_ctx);
     /* Joey64 (2026-12-06): the ROM database's own fixes (its Cheat0 lines, e.g. Star Revenge 4.9's osViBlack) stay on
      * when the frontend resets its cheats; before, any cheat change dropped them until the next start. */
@@ -2887,6 +3053,7 @@ void retro_cheat_set(unsigned index, bool enabled, const char* codeLine)
     uint32_t *codeParts;
     int cursor;
 
+    settle();
     //Generate a name
     sprintf(name, "cheat_%u",index);
 

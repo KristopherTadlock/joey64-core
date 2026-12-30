@@ -44,6 +44,8 @@ bool fbcopy_fill(uint32_t address, uint32_t row_bytes, uint32_t x0, uint32_t y0,
 bool fbcopy_pending(uint32_t address);
 /* Puts every picture there now: the GL context is about to go. */
 void fbcopy_finish(void);
+/* On the thread that has the GL context, once the emulator has one of its own. */
+void fbcopy_drawer(void);
 /* Unlocks everything and forgets it. gl: the GL context is still there. */
 void fbcopy_reset(bool gl);
 

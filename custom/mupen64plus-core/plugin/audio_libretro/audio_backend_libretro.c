@@ -44,7 +44,7 @@
 #include <audio/audio_resampler.h>
 #endif
 
-extern retro_audio_sample_batch_t audio_batch_cb;
+size_t joey64_sound(const int16_t *data, size_t frames); /* audio_batch_cb, when the frontend can take it */
 
 static unsigned MAX_AUDIO_FRAMES = 2048;
 
@@ -387,7 +387,7 @@ static void aiLenChanged(void* user_data, const void* buffer, size_t size)
       out = audio_out_buffer_s16;
       while (output_frames)
       {
-         size_t ret     = audio_batch_cb(out, output_frames);
+         size_t ret     = joey64_sound(out, output_frames);
          output_frames -= ret;
          out           += ret * 2;
       }
@@ -424,7 +424,7 @@ audio_batch:
 
    while (data.output_frames)
    {
-      size_t ret          = audio_batch_cb(out, data.output_frames);
+      size_t ret          = joey64_sound(out, data.output_frames);
       data.output_frames -= ret;
       out                += ret * 2;
    }

@@ -10,6 +10,7 @@ bool fbcopy_start(const struct fbcopy *job) { (void)job; return false; }
 bool fbcopy_pending(uint32_t address) { (void)address; return false; }
 void fbcopy_reset(bool gl) { (void)gl; }
 void fbcopy_finish(void) { }
+void fbcopy_drawer(void) { }
 bool fbcopy_fill(uint32_t address, uint32_t row_bytes, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint32_t value)
 {
    (void)address; (void)row_bytes; (void)x0; (void)y0; (void)x1; (void)y1; (void)value;
@@ -75,7 +76,7 @@ static unsigned now;
 static size_t page;
 static int on = -1;
 static struct sigaction before;
-static pthread_t owner;
+static pthread_t owner, drawer;    /* the emulator's thread, the frontend's */
 static unsigned copies, landings, lost, refused, alone;
 static int talk;                   /* N64_FB_ONDEMAND_LOG=1: who reads, and counts */
 
@@ -222,6 +223,12 @@ static void handler(int sig, siginfo_t *info, void *context)
       struct slot *s = &slots[i];
       if (!s->locked || at < s->job.rdram + s->first || at >= s->job.rdram + s->last)
          continue;
+      if (glq_working() && pthread_equal(pthread_self(), drawer))
+      {
+         glq_settle();             /* the emulator was ahead; now it stands still, and may have been here itself */
+         if (!s->locked)
+            return;
+      }
       if (glq_working() && !pthread_equal(pthread_self(), owner))
       {
          /* A thread that can't wait for the GPU here. None is known to look. */
@@ -476,6 +483,11 @@ bool fbcopy_pending(uint32_t address)
          return true;
    }
    return false;
+}
+
+void fbcopy_drawer(void)
+{
+   drawer = pthread_self();
 }
 
 void fbcopy_finish(void)

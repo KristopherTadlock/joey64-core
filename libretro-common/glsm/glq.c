@@ -47,8 +47,11 @@ static uint32_t writer_sleeps;
 static uint32_t writer_bell;
 static uint32_t enter_bell __attribute__((aligned(64)));
 
-static bool leaving;               /* the reader's own */
+static bool leaving, carrying;     /* the reader's own */
 static bool started, ended;
+static bool ahead;                 /* the emulator is in a frame of glq_go's. The frontend's, as are the next two */
+static bool finished;              /* such a frame is there, and not handed over */
+static bool was_ahead;
 static pthread_t thread;
 
 static void futex_wait(uint32_t *word, uint32_t value)
@@ -213,7 +216,8 @@ static void x_leave(const void *args)
 static void carry_out(void)
 {
    uint64_t tail = carried_out;
-   leaving = false;
+   leaving  = false;
+   carrying = true;
    while (!leaving)
    {
       uint64_t to = __atomic_load_n(&published, __ATOMIC_ACQUIRE);
@@ -243,6 +247,7 @@ static void carry_out(void)
       }
       ring_bell(&writer_sleeps, &writer_bell);
    }
+   carrying = false;
 }
 
 static void *thread_main(void *p)
@@ -263,11 +268,56 @@ bool glq_running(void)
    return started;
 }
 
+static void wake(void)
+{
+   __atomic_add_fetch(&enter_bell, 1, __ATOMIC_SEQ_CST);
+   futex_wake(&enter_bell);
+}
+
+void glq_go(void)
+{
+   if (!started || ended || ahead || finished)
+      return;
+   glq_on = ahead = was_ahead = true;
+   wake();
+}
+
+void glq_settle(void)
+{
+   if (!ahead || carrying)
+      return;
+   carry_out();
+   glq_on   = ahead = false;
+   finished = true;
+}
+
+void glq_drop(void)
+{
+   finished = false;
+}
+
+bool glq_ahead(void)
+{
+   return was_ahead;
+}
+
+bool glq_idle(void)
+{
+   return !ahead && !finished;
+}
+
 void glq_enter(void *(*main_loop)(void*))
 {
+   glq_settle();
+   if (finished)
+   {
+      finished = false;
+      return;
+   }
    if (ended)
       return;
-   glq_on = true;
+   was_ahead = false;
+   glq_on    = true;
    if (!started)
    {
       pthread_attr_t attr;
@@ -284,10 +334,7 @@ void glq_enter(void *(*main_loop)(void*))
 #endif
    }
    else
-   {
-      __atomic_add_fetch(&enter_bell, 1, __ATOMIC_SEQ_CST);
-      futex_wake(&enter_bell);
-   }
+      wake();
    carry_out();
    glq_on = false;
 }
@@ -313,7 +360,7 @@ void glq_join(void)
    if (!started || !ended)
       return;
    pthread_join(thread, NULL);
-   started = ended = false;
+   started = ended = finished = was_ahead = false;
 }
 
 /* ---- what the writer knows of the GL state ---- */
