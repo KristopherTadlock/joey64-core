@@ -237,10 +237,13 @@ CombinerProgramImpl * _readCombinerProgramFromStream(std::istream & _is,
 		return nullptr;
 	}
 
+	std::unique_ptr<UniformTable> table(new UniformTable);
 	UniformGroups uniforms;
+	UniformTable::s_current = table.get();
 	_uniformFactory->buildUniforms(program, cmbInputs, _cmbKey, uniforms);
+	UniformTable::s_current = nullptr;
 
-	return new CombinerProgramImpl(_cmbKey, program, _useProgram, cmbInputs, std::move(uniforms));
+	return new CombinerProgramImpl(_cmbKey, program, _useProgram, cmbInputs, std::move(uniforms), std::move(table));
 }
 
 bool ShaderStorage::_loadFromCombinerKeys(graphics::Combiners & _combiners)

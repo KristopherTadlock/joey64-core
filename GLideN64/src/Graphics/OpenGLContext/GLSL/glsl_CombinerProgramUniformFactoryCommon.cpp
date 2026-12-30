@@ -750,15 +750,15 @@ public:
 		char buf[32];
 		for (s32 i = 0; i < 8; ++i) {
 			sprintf(buf, "uLightDirection[%d]", i);
-			uLightDirection[i].loc = glGetUniformLocation(_program, buf);
+			uLightDirection[i].locate(_program, buf);
 			sprintf(buf, "uLightColor[%d]", i);
-			uLightColor[i].loc = glGetUniformLocation(_program, buf);
+			uLightColor[i].locate(_program, buf);
 		}
 	}
 
 	void update(bool _force) override
 	{
-		const u32 numLights = std::min(gSP.numLights, _numLights);
+		const u32 numLights = std::min(gSP.numLights, _numLights - 1);
 		for (u32 i = 0; i <= numLights; ++i) {
 			uLightDirection[i].set(gSP.lights.xyz[i], _force);
 			uLightColor[i].set(gSP.lights.rgb[i], _force);

@@ -346,7 +346,7 @@ CombinerInputs CombinerProgramBuilder::compileCombiner(const CombinerKey & _key,
 	return inputs;
 }
 
-GLuint CombinerProgramBuilder::_createProgram(Combiner & _color,
+std::string CombinerProgramBuilder::_writeFragmentShader(Combiner & _color,
 											Combiner & _alpha,
 											const CombinerKey & _key,
 											CombinerInputs & _inputs)
@@ -493,8 +493,12 @@ GLuint CombinerProgramBuilder::_createProgram(Combiner & _color,
 
 	_writeShaderN64DepthRender(ssShader);
 
-	const std::string strFragmentShader(ssShader.str());
+	_inputs = combinerInputs;
+	return ssShader.str();
+}
 
+GLuint CombinerProgramBuilder::_linkProgram(const std::string & strFragmentShader, bool bIsRect, bool bUseTextures)
+{
 	/* Create shader program */
 
 	GLuint fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
@@ -517,9 +521,38 @@ GLuint CombinerProgramBuilder::_createProgram(Combiner & _color,
 	}
 	glLinkProgram(program);
 	glDeleteShader(fragmentShader);
-
-	_inputs = combinerInputs;
 	return program;
+}
+
+GLuint CombinerProgramBuilder::_createProgram(Combiner & _color,
+											Combiner & _alpha,
+											const CombinerKey & _key,
+											CombinerInputs & _inputs)
+{
+	const std::string strFragmentShader(_writeFragmentShader(_color, _alpha, _key, _inputs));
+	return _linkProgram(strFragmentShader, _key.isRectKey(), _inputs.usesTexture());
+}
+
+bool CombinerProgramBuilder::getFragmentShader(const CombinerKey & _key, const CombinerInputs & _inputs, std::string & _source)
+{
+	Combiner color, alpha;
+	Combiner_GetStages(_key, color, alpha);
+	CombinerInputs inputs;
+	const u32 cycleType = s_cycleType;
+	const TextureConvert textureConvert = s_textureConvert;
+	_source = _writeFragmentShader(color, alpha, _key, inputs);
+	s_cycleType = cycleType;
+	s_textureConvert = textureConvert;
+	return static_cast<int>(CombinerInputs(inputs)) == static_cast<int>(CombinerInputs(_inputs));
+}
+
+GLuint CombinerProgramBuilder::createFixedProgram(const CombinerKey & _key, const CombinerInputs & _inputs, const std::string & _source)
+{
+	const GLuint program = _linkProgram(_source, _key.isRectKey(), _inputs.usesTexture());
+	if (Utils::checkProgramLinkStatus(program, true))
+		return program;
+	glDeleteProgram(program);
+	return 0;
 }
 
 graphics::CombinerProgram * CombinerProgramBuilder::_finishProgram(GLuint _program,
@@ -528,10 +561,13 @@ graphics::CombinerProgram * CombinerProgramBuilder::_finishProgram(GLuint _progr
 {
 	assert(Utils::checkProgramLinkStatus(_program));
 
+	std::unique_ptr<UniformTable> table(new UniformTable);
 	UniformGroups uniforms;
+	UniformTable::s_current = table.get();
 	m_uniformFactory->buildUniforms(_program, _inputs, _key, uniforms);
+	UniformTable::s_current = nullptr;
 
-	return new CombinerProgramImpl(_key, _program, m_useProgram, _inputs, std::move(uniforms));
+	return new CombinerProgramImpl(_key, _program, m_useProgram, _inputs, std::move(uniforms), std::move(table));
 }
 
 graphics::CombinerProgram * CombinerProgramBuilder::buildCombinerProgram(Combiner & _color,
@@ -582,11 +618,15 @@ CombinerProgramBuilder::CombinerProgramBuilder(const opengl::GLInfo & _glinfo, o
 , m_useCoverage(_glinfo.coverage && config.generalEmulation.enableCoverage != 0)
 , m_parallelShaderCompile(_glinfo.parallelShaderCompile)
 {
+	if (!_glinfo.isGLES2)
+		FixedProgramSource::s_source = this;
 }
 
 CombinerProgramBuilder::~CombinerProgramBuilder()
 {
 	dropPendingCombinerPrograms();
+	if (FixedProgramSource::s_source == this)
+		FixedProgramSource::s_source = nullptr;
 }
 
 }

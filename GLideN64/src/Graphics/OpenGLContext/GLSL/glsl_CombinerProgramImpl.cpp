@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cstdlib>
 #include <fstream>
 #include <assert.h>
 #include <Combiner.h>
@@ -9,39 +10,110 @@
 
 using namespace glsl;
 
+FixedProgramSource * FixedProgramSource::s_source = nullptr;
+
 CombinerProgramImpl::CombinerProgramImpl(const CombinerKey & _key,
 	GLuint _program,
 	opengl::CachedUseProgram * _useProgram,
 	const CombinerInputs & _inputs,
-	UniformGroups && _uniforms)
+	UniformGroups && _uniforms,
+	std::unique_ptr<UniformTable> _table)
 : m_bNeedUpdate(true)
 , m_key(_key)
 , m_program(_program)
 , m_useProgram(_useProgram)
 , m_inputs(_inputs)
 , m_uniforms(std::move(_uniforms))
+, m_table(std::move(_table))
+, m_pVersion(&m_general)
+, m_canFix(false)
 {
+	m_general.program = m_program;
+	if (!m_table)
+		return;
+	m_table->locate(_program, m_general.sent);
+	static const char * strOff = getenv("G64N_FIXED");
+	m_canFix = (strOff == nullptr || *strOff != '0') && FixedProgramSource::s_source != nullptr;
 }
-
 
 CombinerProgramImpl::~CombinerProgramImpl()
 {
 	m_useProgram->useProgram(graphics::ObjectHandle::null);
 	glDeleteProgram(GLuint(m_program));
+	for (auto & version : m_versions) {
+		if (version->program.isNotNull())
+			glDeleteProgram(GLuint(version->program));
+	}
+}
+
+CombinerProgramImpl::Version * CombinerProgramImpl::_version()
+{
+	if (!m_canFix)
+		return &m_general;
+	if (m_source.empty()) {
+		if (!FixedProgramSource::s_source->getFragmentShader(m_key, m_inputs, m_source)) {
+			m_canFix = false;
+			return &m_general;
+		}
+		m_table->findModes(m_source);
+	}
+	m_table->getModes(m_modes);
+	Version * pVersion = nullptr;
+	if (m_pVersion != &m_general && m_pVersion->modes == m_modes)
+		pVersion = m_pVersion;
+	for (size_t i = 0; i < m_versions.size() && pVersion == nullptr; ++i) {
+		if (m_versions[i]->modes == m_modes)
+			pVersion = m_versions[i].get();
+	}
+	if (pVersion == nullptr) {
+		m_versions.emplace_back(new Version);
+		pVersion = m_versions.back().get();
+		pVersion->modes = m_modes;
+	}
+	if (pVersion->program.isNotNull())
+		return pVersion;
+	if (!pVersion->failed && ++pVersion->draws > 8)
+		_makeVersion(*pVersion);
+	return pVersion->program.isNotNull() ? pVersion : &m_general;
+}
+
+void CombinerProgramImpl::_makeVersion(Version & _version)
+{
+	const GLuint program = FixedProgramSource::s_source->createFixedProgram(m_key, m_inputs,
+		m_table->fixModes(m_source, _version.modes));
+	if (program == 0) {
+		_version.failed = true;
+		return;
+	}
+	_version.program = graphics::ObjectHandle(program);
+	m_table->locate(program, _version.sent);
 }
 
 void CombinerProgramImpl::activate()
 {
-	m_useProgram->useProgram(m_program);
+	m_useProgram->useProgram(m_pVersion->program);
 }
 
 void CombinerProgramImpl::update(bool _force)
 {
 	_force |= m_bNeedUpdate;
 	m_bNeedUpdate = false;
-	m_useProgram->useProgram(m_program);
+	if (!m_table) {
+		m_useProgram->useProgram(m_program);
+		for (auto it = m_uniforms.begin(); it != m_uniforms.end(); ++it)
+			(*it)->update(_force);
+		return;
+	}
+
 	for (auto it = m_uniforms.begin(); it != m_uniforms.end(); ++it)
 		(*it)->update(_force);
+	if (m_table->changed || m_pVersion == &m_general) {
+		m_pVersion = _version();
+		m_useProgram->useProgram(m_pVersion->program);
+		m_table->send(m_pVersion->sent);
+		m_table->changed = false;
+	} else
+		m_useProgram->useProgram(m_pVersion->program);
 }
 
 const CombinerKey & CombinerProgramImpl::getKey() const

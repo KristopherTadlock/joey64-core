@@ -211,7 +211,6 @@ void SimplifyCycle( CombineCycle *cc, CombinerStage *stage )
 	}
 }
 
-static
 void Combiner_GetStages(const CombinerKey & key, Combiner & color, Combiner & alpha)
 {
 	gDPCombine combine;

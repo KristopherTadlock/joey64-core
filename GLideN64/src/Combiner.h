@@ -186,6 +186,7 @@ graphics::CombinerProgram * currentCombiner() {
 
 void Combiner_Init();
 void Combiner_Destroy();
+void Combiner_GetStages(const CombinerKey & key, Combiner & color, Combiner & alpha);
 graphics::CombinerProgram * Combiner_Compile(CombinerKey key);
 void Combiner_Compile_Async(CombinerKey key);
 

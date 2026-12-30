@@ -5,6 +5,7 @@
 #include <Graphics/OpenGLContext/opengl_GLInfo.h>
 #include "glsl_CombinerProgramUniformFactory.h"
 #include "glsl_ShaderPart.h"
+#include "glsl_CombinerProgramImpl.h"
 
 namespace graphics {
 	class CombinerProgram;
@@ -46,7 +47,7 @@ private:
 	u32 m_mode;
 };
 
-class CombinerProgramBuilder
+class CombinerProgramBuilder : public FixedProgramSource
 {
 public:
 	using ShaderPartPtr = std::unique_ptr<ShaderPart>;
@@ -67,6 +68,9 @@ public:
 	void getCompiledCombinerPrograms(graphics::Combiners & _compiled, bool _wait);
 	// Deletes pending programs without finalizing them.
 	void dropPendingCombinerPrograms();
+
+	bool getFragmentShader(const CombinerKey & _key, const CombinerInputs & _inputs, std::string & _source) override;
+	GLuint createFixedProgram(const CombinerKey & _key, const CombinerInputs & _inputs, const std::string & _source) override;
 
 	virtual const ShaderPart * getVertexShaderHeader() const = 0;
 
@@ -92,6 +96,8 @@ private:
 		CombinerInputs inputs;
 	};
 
+	std::string _writeFragmentShader(Combiner & _color, Combiner & _alpha, const CombinerKey & _key, CombinerInputs & _inputs);
+	GLuint _linkProgram(const std::string & _fragmentShader, bool _isRect, bool _useTextures);
 	GLuint _createProgram(Combiner & _color, Combiner & _alpha, const CombinerKey & _key, CombinerInputs & _inputs);
 	graphics::CombinerProgram * _finishProgram(GLuint _program, const CombinerKey & _key, const CombinerInputs & _inputs);
 

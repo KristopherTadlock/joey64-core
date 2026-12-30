@@ -5,6 +5,7 @@
 #include <Graphics/ObjectHandle.h>
 #include <Graphics/OpenGLContext/GLFunctions.h>
 #include "glsl_CombinerInputs.h"
+#include "glsl_UniformTable.h"
 
 namespace opengl {
 	class CachedUseProgram;
@@ -20,6 +21,16 @@ namespace glsl {
 
 	typedef std::vector< std::unique_ptr<UniformGroup> > UniformGroups;
 
+	// Makes a combiner's fragment shader again, with some of its uniforms as constants.
+	class FixedProgramSource {
+	public:
+		virtual ~FixedProgramSource() {}
+		virtual bool getFragmentShader(const CombinerKey & _key, const CombinerInputs & _inputs, std::string & _source) = 0;
+		virtual GLuint createFixedProgram(const CombinerKey & _key, const CombinerInputs & _inputs, const std::string & _source) = 0;
+		// Called once a draw: may this draw make a new program?
+		static FixedProgramSource * s_source;
+	};
+
 	class CombinerProgramImpl : public graphics::CombinerProgram
 	{
 	public:
@@ -27,7 +38,8 @@ namespace glsl {
 			GLuint _program,
 			opengl::CachedUseProgram * _useProgram,
 			const CombinerInputs & _inputs,
-			UniformGroups && _uniforms);
+			UniformGroups && _uniforms,
+			std::unique_ptr<UniformTable> _table);
 		~CombinerProgramImpl();
 
 		void activate() override;
@@ -49,6 +61,25 @@ namespace glsl {
 		opengl::CachedUseProgram * m_useProgram;
 		CombinerInputs m_inputs;
 		UniformGroups m_uniforms;
+
+		// The program with its uniforms, and its versions with the modes as constants.
+		struct Version {
+			graphics::ObjectHandle program;
+			UniformTable::Sent sent;
+			std::vector<u32> modes;
+			u32 draws = 0;
+			bool failed = false;
+		};
+		Version * _version();
+		void _makeVersion(Version & _version);
+
+		std::unique_ptr<UniformTable> m_table;
+		Version m_general;
+		std::vector< std::unique_ptr<Version> > m_versions;
+		Version * m_pVersion;
+		std::vector<u32> m_modes;
+		std::string m_source;
+		bool m_canFix;
 	};
 
 }
