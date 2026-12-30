@@ -31,4 +31,7 @@ static INLINE int rsp_branch_less(float z, float w, float scale, float trans, ui
  * host's words, is one that branches by w: by its name (rsp_clip.c) */
 int rsp_branch_by_w(const void *rdram, uint32_t size, uint32_t data);
 
+/* Whether it is F-Zero X's F3DFLX, whose G_TEXTURE_GEN makes the alpha */
+int rsp_ucode_alpha_light(const void *rdram, uint32_t size, uint32_t data);
+
 #endif

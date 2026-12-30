@@ -168,6 +168,20 @@ void glide64gSPLookAt(uint32_t l, uint32_t n)
    gSP.lookatEnable = (n == 0) || (n == 1 && (dir_x || dir_y));
 }
 
+/* F3DFLX's direction, as GLideN64 reads it (F3DFLX2.cpp) */
+void glide64gSPAlphaLight(uint32_t l)
+{
+   const uint32_t at   = RSP_SegmentToPhysical(l) & BMASK & ~1u;
+   const int16_t *data = (const int16_t*)(gfx_info.RDRAM + at);
+   unsigned i;
+   if (at + 16 > BMASK)
+      return;
+   for (i = 0; i < 3; i++)
+      rdp.alpha_light_dir[i] = data[(4 + i) ^ 1] / 256.0f;
+   NormalizeVector(rdp.alpha_light_dir);
+   g_gdp.flags |= UPDATE_LIGHTS;
+}
+
 void glide64gSPLight(uint32_t l, int32_t n)
 {
    int16_t *rdram     = (int16_t*)(gfx_info.RDRAM  + RSP_SegmentToPhysical(l));
@@ -450,6 +464,11 @@ static INLINE void pre_update(void)
          InverseTransformVector(&rdp.light[l].dir[0], rdp.light_vector[l], rdp.model);
          NormalizeVector (rdp.light_vector[l]);
       }
+      if (rdp.alpha_light)
+      {
+         InverseTransformVector(rdp.alpha_light_dir, rdp.alpha_light_vector, rdp.model);
+         NormalizeVector(rdp.alpha_light_vector);
+      }
    }
 }
 
@@ -538,7 +557,13 @@ void glide64gSPVertex(uint32_t v, uint32_t n, uint32_t v0)
             glide64gSPLightVertex(vtx);
          }
 
-         if (gSP.geometryMode & G_TEXTURE_GEN)
+         if ((gSP.geometryMode & G_TEXTURE_GEN) && rdp.alpha_light)
+         {
+            const int facing = (int)(rdp.alpha_light_vector[0] * (int8_t)color[3]
+                  + rdp.alpha_light_vector[1] * (int8_t)color[2] + rdp.alpha_light_vector[2] * (int8_t)color[1]);
+            vtx->a = gfx_info.RDRAM[((rdp.alpha_light_table + 128 + facing) & BMASK) ^ 3];
+         }
+         else if (gSP.geometryMode & G_TEXTURE_GEN)
          {
             if (gSP.geometryMode & G_TEXTURE_GEN_LINEAR)
                calc_linear (vtx);

@@ -326,6 +326,11 @@ struct RDP
    int no_near_clip;    /* the microcode cuts nothing at the near plane */
    int culls_as_f3d;    /* gSPCullDisplayList's vertices are Fast3D's (rsp_clip.h) */
    int branch_by_w;     /* and branches by w (rsp_branch.h) */
+   /* F-Zero X's: G_TEXTURE_GEN leaves the texture's place alone, and makes the
+    * alpha: of a table, by how far the vertex faces a direction */
+   int alpha_light;
+   uint32_t alpha_light_table;
+   float alpha_light_dir[3], alpha_light_vector[3];   /* the world's, the model's */
 
    int updatescreen;
 

@@ -56,7 +56,7 @@ static void uc2_vertex(uint32_t w0, uint32_t w1)
       return;
 
    geom_mode = gSP.geometryMode;
-   if ((settings.hacks&hack_Fzero) && (gSP.geometryMode & G_TEXTURE_GEN))
+   if (!rdp.alpha_light && (settings.hacks&hack_Fzero) && (gSP.geometryMode & G_TEXTURE_GEN))
    {
       if (((int16_t*)gfx_info.RDRAM)[(((addr) >> 1) + 4)^1] || ((int16_t*)gfx_info.RDRAM)[(((addr) >> 1) + 5)^1])
          gSP.geometryMode ^= G_TEXTURE_GEN;
@@ -155,6 +155,7 @@ static void uc2_special2(uint32_t w0, uint32_t w1)
 
 static void uc2_dma_io(uint32_t w0, uint32_t w1)
 {
+   rdp.alpha_light_table = RSP_SegmentToPhysical(w1);
 }
 
 static void uc2_pop_matrix(uint32_t w0, uint32_t w1)
@@ -300,6 +301,7 @@ static void uc2_named(uint32_t data)
    rdp.clip_ratio   = RSP_CLIP_DEFAULT_RATIO(settings.ucode == ucode_Fast3D);
    rdp.no_near_clip = !settings.clip_zmin && rsp_clip_no_near(gfx_info.RDRAM, BMASK + 1, data);
    rdp.branch_by_w  = rsp_branch_by_w(gfx_info.RDRAM, BMASK + 1, data);
+   rdp.alpha_light  = rsp_ucode_alpha_light(gfx_info.RDRAM, BMASK + 1, data);
    uc2_is_s2dex = settings.ucode == ucode_F3DEX2 && rsp_s2dex_named(gfx_info.RDRAM, BMASK + 1, data);
 }
 
@@ -408,7 +410,12 @@ static void uc2_movemem(uint32_t w0, uint32_t w1)
             const uint32_t offset = (_SHIFTR( w0, 5, 11)) & 0x7F8;
             uint32_t n = offset / 24;
 
-            if (n < 2)
+            if (n < 2 && rdp.alpha_light)
+            {
+               if (n == 1)
+                  glide64gSPAlphaLight(w1);
+            }
+            else if (n < 2)
                gSPLookAt(w1, n);
             else
                gSPLight(w1, n - 1);

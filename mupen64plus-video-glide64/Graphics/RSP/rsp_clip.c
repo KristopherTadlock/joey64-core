@@ -158,14 +158,24 @@ int rsp_ucode_is_t3dux(const void *rdram, uint32_t size, uint32_t data)
    return 0;
 }
 
-int rsp_branch_by_w(const void *rdram, uint32_t size, uint32_t data)
+/* Does the name of the microcode whose data is at @data begin with these six? */
+static int named(const void *rdram, uint32_t size, uint32_t data, const char *name)
 {
-   static const char name[] = "F3DZEX";
    const uint8_t *bytes = (const uint8_t*)rdram;
    const uint32_t at = ucode_name(bytes, size, data & 0x1fffffff);
    uint32_t k;
-   for (k = 0; at && k < sizeof(name) - 1; k++)
+   for (k = 0; at && k < 6; k++)
       if (bytes[(at + k) ^ 3] != (uint8_t)name[k])
          return 0;
    return at != 0;
+}
+
+int rsp_branch_by_w(const void *rdram, uint32_t size, uint32_t data)
+{
+   return named(rdram, size, data, "F3DZEX");
+}
+
+int rsp_ucode_alpha_light(const void *rdram, uint32_t size, uint32_t data)
+{
+   return named(rdram, size, data, "F3DFLX");
 }
