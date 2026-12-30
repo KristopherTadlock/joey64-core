@@ -27,6 +27,7 @@ private:
 	RDRAMtoColorBuffer(const RDRAMtoColorBuffer &) = delete;
 
 	void _copyFromRDRAM(u32 _height, bool _fullAlpha);
+	void _setTexture(u32 _width, u32 _height);
 	void reset();
 
 	class Cleaner
@@ -45,6 +46,11 @@ private:
 
 	FrameBuffer * m_pCurBuffer;
 	CachedTexture * m_pTexture;
+	// One texture for each of the last few picture sizes. A driver may copy a whole texture, out of memory that is
+	// slow to read, when a part of one that is still being drawn from is written; not when all of it is.
+	static const u32 numTextures = 4;
+	CachedTexture * m_textures[numTextures] = {};
+	u32 m_nextTexture = 0;
 	std::vector<u32> m_vecAddress;
 	u8* m_pbuf;
 };

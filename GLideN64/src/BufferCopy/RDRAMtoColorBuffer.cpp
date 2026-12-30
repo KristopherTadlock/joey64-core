@@ -31,8 +31,30 @@ RDRAMtoColorBuffer & RDRAMtoColorBuffer::get()
 void RDRAMtoColorBuffer::init()
 {
 	const FramebufferTextureFormats & fbTexFormats = gfxContext.getFramebufferTextureFormats();
+	const u32 bytes = 640 * 580 * fbTexFormats.colorFormatBytes;
+	m_pbuf = (u8*)malloc(bytes);
+	if (m_pbuf == nullptr)
+		LOG(LOG_ERROR, "RDRAMtoColorBuffer::init: failed to allocate %u bytes; "
+			"copying from RDRAM will be disabled", bytes);
+}
 
-	m_pTexture = textureCache().addFrameBufferTexture(textureTarget::TEXTURE_2D);
+void RDRAMtoColorBuffer::_setTexture(u32 _width, u32 _height)
+{
+	for (CachedTexture * pTexture : m_textures) {
+		if (pTexture != nullptr && pTexture->width == _width && pTexture->height == _height) {
+			m_pTexture = pTexture;
+			return;
+		}
+	}
+
+	CachedTexture *& pPlace = m_textures[m_nextTexture];
+	m_nextTexture = (m_nextTexture + 1) % numTextures;
+	if (pPlace != nullptr)
+		textureCache().removeFrameBufferTexture(pPlace);
+
+	const FramebufferTextureFormats & fbTexFormats = gfxContext.getFramebufferTextureFormats();
+
+	m_pTexture = pPlace = textureCache().addFrameBufferTexture(textureTarget::TEXTURE_2D);
 	m_pTexture->format = G_IM_FMT_RGBA;
 	m_pTexture->size = 2;
 	m_pTexture->clampS = 1;
@@ -42,17 +64,17 @@ void RDRAMtoColorBuffer::init()
 	m_pTexture->maskT = 0;
 	m_pTexture->mirrorS = 0;
 	m_pTexture->mirrorT = 0;
-	m_pTexture->width = 640;
-	m_pTexture->height = 580;
-	m_pTexture->textureBytes = m_pTexture->width * m_pTexture->height * fbTexFormats.colorFormatBytes;
+	m_pTexture->width = _width;
+	m_pTexture->height = _height;
+	m_pTexture->textureBytes = _width * _height * fbTexFormats.colorFormatBytes;
 
 	m_pTexture->hdRatioS = 1.0f;
 	m_pTexture->hdRatioT = 1.0f;
 
 	Context::InitTextureParams initParams;
 	initParams.handle = m_pTexture->name;
-	initParams.width = m_pTexture->width;
-	initParams.height = m_pTexture->height;
+	initParams.width = _width;
+	initParams.height = _height;
 	initParams.internalFormat = fbTexFormats.colorInternalFormat;
 	initParams.format = fbTexFormats.colorFormat;
 	initParams.dataType = fbTexFormats.colorType;
@@ -65,19 +87,16 @@ void RDRAMtoColorBuffer::init()
 	setParams.minFilter = textureParameters::FILTER_LINEAR;
 	setParams.magFilter = textureParameters::FILTER_LINEAR;
 	gfxContext.setTextureParameters(setParams);
-
-	m_pbuf = (u8*)malloc(m_pTexture->textureBytes);
-	if (m_pbuf == nullptr)
-		LOG(LOG_ERROR, "RDRAMtoColorBuffer::init: failed to allocate %u bytes; "
-			"copying from RDRAM will be disabled", m_pTexture->textureBytes);
 }
 
 void RDRAMtoColorBuffer::destroy()
 {
-	if (m_pTexture != nullptr) {
-		textureCache().removeFrameBufferTexture(m_pTexture);
-		m_pTexture = nullptr;
+	for (CachedTexture *& pTexture : m_textures) {
+		if (pTexture != nullptr)
+			textureCache().removeFrameBufferTexture(pTexture);
+		pTexture = nullptr;
 	}
+	m_pTexture = nullptr;
 	free(m_pbuf);
 	m_pbuf = nullptr;
 }
@@ -262,6 +281,8 @@ void RDRAMtoColorBuffer::_copyFromRDRAM(u32 _height, bool _fullAlpha)
 	gDP.otherMode.cycleType = G_CYC_COPY;
 	CombinerInfo::get().setPolygonMode(DrawingState::TexRect);
 	CombinerInfo::get().update();
+
+	_setTexture(width, height);
 
 	Context::UpdateTextureDataParams updateParams;
 	updateParams.handle = m_pTexture->name;
