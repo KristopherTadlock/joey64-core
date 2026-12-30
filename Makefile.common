@@ -260,7 +260,8 @@ SOURCES_C += $(LIBRETRO_DIR)/libretro.c \
 	$(LIBRETRO_COMM_DIR)/glsm/glsm.c \
 	$(LIBRETRO_COMM_DIR)/glsm/glq.c \
 	$(LIBRETRO_COMM_DIR)/glsm/fbcopy.c \
-	$(LIBRETRO_COMM_DIR)/glsm/glbg.c
+	$(LIBRETRO_COMM_DIR)/glsm/glbg.c \
+	$(LIBRETRO_COMM_DIR)/glsm/fskip.c
 
 
 SOURCES_CXX   += \
@@ -339,6 +340,7 @@ SOURCES_CXX   += \
     $(VIDEODIR_GLIDEN64)/src/Graphics/OpenGLContext/GLSL/glsl_FXAA.cpp                            \
     $(VIDEODIR_GLIDEN64)/src/Graphics/OpenGLContext/GLSL/glsl_ShaderStorage.cpp                   \
     $(VIDEODIR_GLIDEN64)/src/Graphics/OpenGLContext/GLSL/glsl_UniformTable.cpp                   \
+    $(VIDEODIR_GLIDEN64)/src/Graphics/OpenGLContext/GLSL/glsl_Simplify.cpp                       \
     $(VIDEODIR_GLIDEN64)/src/Graphics/OpenGLContext/GLSL/glsl_SpecialShadersFactory.cpp           \
     $(VIDEODIR_GLIDEN64)/src/Graphics/OpenGLContext/GLSL/glsl_Utils.cpp                           \
     $(VIDEODIR_GLIDEN64)/src/Graphics/OpenGLContext/GraphicBuffer/PrivateApi/GraphicBuffer.cpp    \

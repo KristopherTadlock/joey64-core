@@ -29,8 +29,8 @@ namespace glsl {
 		virtual bool getFragmentShader(const CombinerKey & _key, const CombinerInputs & _inputs, std::string & _source) = 0;
 		virtual GLuint createFixedProgram(const CombinerKey & _key, const CombinerInputs & _inputs, const std::string & _source) = 0;
 		// The same on a thread of its own (glsm/glbg.h)
-		virtual glbg_job * startFixedProgram(const CombinerKey & _key, const CombinerInputs & _inputs, const std::string & _source,
-			const std::vector<const char *> & _uniforms) = 0;
+		virtual glbg_job * startFixedProgram(const CombinerKey & _key, const CombinerInputs & _inputs, glbg_writer _write, void * _recipe,
+			const std::vector<const char *> & _uniforms, glbg_rank _rank) = 0;
 		// Called once a draw: may this draw make a new program?
 		static FixedProgramSource * s_source;
 	};
@@ -38,16 +38,20 @@ namespace glsl {
 	class CombinerProgramImpl : public graphics::CombinerProgram
 	{
 	public:
+		// Without a _program (0), each is made when a draw needs it, by the threads of glsm/glbg.h.
 		CombinerProgramImpl(const CombinerKey & _key,
 			GLuint _program,
 			opengl::CachedUseProgram * _useProgram,
 			const CombinerInputs & _inputs,
 			UniformGroups && _uniforms,
-			std::unique_ptr<UniformTable> _table);
+			std::unique_ptr<UniformTable> _table,
+			const std::string & _source = std::string());
 		~CombinerProgramImpl();
 
 		void activate() override;
 		void update(bool _force) override;
+		bool isReady() const override;
+		void makeReady() override;
 		const CombinerKey & getKey() const override;
 
 		bool usesTexture() const override;
@@ -74,17 +78,23 @@ namespace glsl {
 			u32 draws = 0;
 			bool failed = false;
 			glbg_job * job = nullptr;	// it is being made
+			~Version();
 		};
 		Version * _version();
-		void _makeVersion(Version & _version);
+		Version * _find();
+		void _start(Version & _version, glbg_rank _rank);
+		// Takes the program when it is there by now.
+		void _take(Version & _version);
 
-		std::unique_ptr<UniformTable> m_table;
+		std::shared_ptr<UniformTable> m_table;
 		Version m_general;
 		std::vector< std::unique_ptr<Version> > m_versions;
-		Version * m_pVersion;
+		Version * m_pVersion;	// none: m_pWanted isn't there yet
+		Version * m_pWanted;
 		std::vector<u32> m_modes;
-		std::string m_source;
+		std::shared_ptr<const std::string> m_source;
 		bool m_canFix;
+		const bool m_deferred;
 	};
 
 }

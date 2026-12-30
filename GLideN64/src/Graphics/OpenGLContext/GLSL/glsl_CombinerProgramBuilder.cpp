@@ -504,14 +504,23 @@ GLuint CombinerProgramBuilder::_getVertexShader(bool _rect, bool _textures)
 	return _textures ? _getVertexShaderTexturedTriangle() : _getVertexShaderTriangle();
 }
 
-glbg_job * CombinerProgramBuilder::startFixedProgram(const CombinerKey & _key, const CombinerInputs & _inputs, const std::string & _source,
-	const std::vector<const char *> & _uniforms)
+glbg_job * CombinerProgramBuilder::startFixedProgram(const CombinerKey & _key, const CombinerInputs & _inputs, glbg_writer _write, void * _recipe,
+	const std::vector<const char *> & _uniforms, glbg_rank _rank)
 {
+	if (!m_vertexShadersReady) {
+		// The other threads find them compiled: an answer from GL comes after everything before it.
+		for (u32 i = 0; i < 4; ++i)
+			_getVertexShader((i & 1) != 0, (i & 2) != 0);
+		glFlush();
+		GLint unused = 0;
+		glGetIntegerv(GL_MAJOR_VERSION, &unused);
+		m_vertexShadersReady = true;
+	}
 	std::vector<const char *> names;
 	std::vector<unsigned> indices;
 	Utils::listAttributes(_key.isRectKey(), _inputs.usesTexture(), names, indices);
-	return glbg_program(_getVertexShader(_key.isRectKey(), _inputs.usesTexture()), _source.c_str(),
-		names.data(), indices.data(), unsigned(names.size()), _uniforms.data(), unsigned(_uniforms.size()));
+	return glbg_program(_getVertexShader(_key.isRectKey(), _inputs.usesTexture()), _write, _recipe,
+		names.data(), indices.data(), unsigned(names.size()), _uniforms.data(), unsigned(_uniforms.size()), _rank);
 }
 
 GLuint CombinerProgramBuilder::_linkProgram(const std::string & strFragmentShader, bool bIsRect, bool bUseTextures)
@@ -589,6 +598,16 @@ graphics::CombinerProgram * CombinerProgramBuilder::buildCombinerProgram(Combine
 																		const CombinerKey & _key)
 {
 	CombinerInputs inputs;
+	if (glbg_available() && FixedProgramSource::s_source == this) {
+		// Only its source here: which program it takes is known when something is drawn.
+		const std::string source(_writeFragmentShader(_color, _alpha, _key, inputs));
+		std::unique_ptr<UniformTable> table(new UniformTable);
+		UniformGroups uniforms;
+		UniformTable::s_current = table.get();
+		m_uniformFactory->buildUniforms(0, inputs, _key, uniforms);
+		UniformTable::s_current = nullptr;
+		return new CombinerProgramImpl(_key, 0, m_useProgram, inputs, std::move(uniforms), std::move(table), source);
+	}
 	const GLuint program = _createProgram(_color, _alpha, _key, inputs);
 	return _finishProgram(program, _key, inputs);
 }

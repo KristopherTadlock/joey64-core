@@ -12,7 +12,10 @@ struct UniformPlace {
 	UniformTable * table = nullptr;
 	s32 slot = -1;
 	void place(GLuint _program, const char * _name, UniformTable::Type _type) {
-		loc = glGetUniformLocation(_program, _name);
+		if (_program == 0)	// there is none yet: the table finds out for each it gets (UniformTable::located)
+			loc = 0;
+		else
+			loc = glGetUniformLocation(_program, _name);
 		table = loc >= 0 ? UniformTable::s_current : nullptr;
 		if (table != nullptr)
 			slot = table->add(_name, loc, _type);

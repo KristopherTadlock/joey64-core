@@ -71,8 +71,8 @@ public:
 
 	bool getFragmentShader(const CombinerKey & _key, const CombinerInputs & _inputs, std::string & _source) override;
 	GLuint createFixedProgram(const CombinerKey & _key, const CombinerInputs & _inputs, const std::string & _source) override;
-	glbg_job * startFixedProgram(const CombinerKey & _key, const CombinerInputs & _inputs, const std::string & _source,
-		const std::vector<const char *> & _uniforms) override;
+	glbg_job * startFixedProgram(const CombinerKey & _key, const CombinerInputs & _inputs, glbg_writer _write, void * _recipe,
+		const std::vector<const char *> & _uniforms, glbg_rank _rank) override;
 
 	virtual const ShaderPart * getVertexShaderHeader() const = 0;
 
@@ -164,6 +164,7 @@ private:
 	opengl::CachedUseProgram * m_useProgram;
 	std::vector<PendingCombinerProgram> m_pendingPrograms;
 	bool m_useCoverage = false;
+	bool m_vertexShadersReady = false;
 	bool m_parallelShaderCompile = false;
 };
 

@@ -11,6 +11,9 @@
 #include "PluginAPI.h"
 #include "RSP.h"
 #include "Graphics/Context.h"
+#include "FrameBuffer.h"
+#include <glsm/glbg.h>
+#include <cstdlib>
 
 using namespace graphics;
 
@@ -120,7 +123,9 @@ void CombinerInfo::init()
 	m_texrectDownscaleCopyProgram.reset(gfxContext.createTexrectDownscaleCopyShader());
 	m_texrectColorAndDepthDownscaleCopyProgram.reset(gfxContext.createTexrectColorAndDepthDownscaleCopyShader());
 
-	m_bAsyncCompilation = config.video.asyncShaderCompilation != 0 &&
+	// G64N_ASYNC=0: draws wait for their programs
+	static const char * strOff = getenv("G64N_ASYNC");
+	m_bAsyncCompilation = (strOff == nullptr || *strOff != '0') && config.video.asyncShaderCompilation != 0 &&
 		Context::AsyncShaderCompilation;
 }
 
@@ -315,6 +320,25 @@ void CombinerInfo::update()
 //	}
 }
 
+// Draws that may be left out for a few pictures: those of the picture itself, which the game draws again.
+// What goes to a buffer of another size, or comes from a copy or a fill, may be drawn only once.
+static
+bool canSkipDraws()
+{
+	if (gDP.otherMode.cycleType >= G_CYC_COPY || config.frameBufferEmulation.enable == 0)
+		return false;
+	const FrameBuffer * pBuffer = frameBufferList().getCurrent();
+	return pBuffer != nullptr && !pBuffer->isAuxiliary();
+}
+
+bool CombinerInfo::isDrawSkipped(const graphics::CombinerProgram * _pCombiner)
+{
+	if (!m_bSkipDraws || _pCombiner != m_pCurrent)
+		return false;
+	++m_skippedDraws;
+	return true;
+}
+
 void CombinerInfo::setCombine(u64 _mux )
 {
 	const CombinerKey key(_mux);
@@ -329,7 +353,7 @@ void CombinerInfo::setCombine(u64 _mux )
 		return;
 	}
 
-	if (m_bAsyncCompilation && m_pCurrent != nullptr) {
+	if (m_bAsyncCompilation && m_pCurrent != nullptr && !glbg_available()) {
 		// Program for this mux is not compiled yet.
 		// Schedule asynchronous compilation to avoid stall of the current thread
 		// and keep the current program as a dummy substitute.
@@ -343,7 +367,8 @@ void CombinerInfo::setCombine(u64 _mux )
 	}
 
 	m_pCurrent = Combiner_Compile(key);
-	m_pCurrent->update(true);
+	if (!glbg_available())	// else it is made for the modes of its draws, which aren't all here yet
+		m_pCurrent->update(true);
 	m_combiners[m_pCurrent->getKey()] = m_pCurrent;
 	m_bChanged = true;
 	if (config.generalEmulation.enableShadersStorage != 0)
@@ -365,11 +390,18 @@ void CombinerInfo::processPendingCombiners(bool _wait)
 
 void CombinerInfo::updateParameters()
 {
+	m_bSkipDraws = false;
 	m_pCurrent->update(false);
+	if (m_pCurrent->isReady())
+		return;
+	if (!m_bAsyncCompilation || !canSkipDraws())
+		m_pCurrent->makeReady();
+	m_bSkipDraws = !m_pCurrent->isReady();
 }
 
 void CombinerInfo::setDepthFogCombiner()
 {
+	m_bSkipDraws = false;
 	if (m_shadowmapProgram) {
 		m_shadowmapProgram->activate();
 		m_pCurrent = m_shadowmapProgram.get();

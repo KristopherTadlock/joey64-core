@@ -31,7 +31,7 @@ void Config::resetToDefaults()
 	video.deviceName[0] = L'\0';
 
 	video.threadedVideo = 0;
-#if defined(OS_ANDROID)
+#if defined(OS_ANDROID) || (defined(__linux__) && !defined(HAVE_LIBNX) && (defined(HAVE_OPENGLES3) || defined(HAVE_OPENGLES_3_1)))
 	video.asyncShaderCompilation = 1;
 #else
 	video.asyncShaderCompilation = 0;

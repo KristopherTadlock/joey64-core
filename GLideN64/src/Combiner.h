@@ -142,6 +142,8 @@ public:
 
 	graphics::CombinerProgram * getCurrent() const { return m_pCurrent; }
 	bool isChanged() const {return m_bChanged;}
+	// The program these draws need is still being made, and they are left out.
+	bool isDrawSkipped(const graphics::CombinerProgram * _pCombiner);
 	bool isShaderCacheSupported() const;
 
 	static CombinerInfo & get();
@@ -154,6 +156,8 @@ private:
 		: m_bChanged(false)
 		, m_rectMode(true)
 		, m_bAsyncCompilation(false)
+		, m_bSkipDraws(false)
+		, m_skippedDraws(0)
 		, m_shadersLoaded(0)
 		, m_configOptionsBitSet(0)
 		, m_pCurrent(nullptr) {}
@@ -165,6 +169,8 @@ private:
 	bool m_bChanged;
 	bool m_rectMode;
 	bool m_bAsyncCompilation;
+	bool m_bSkipDraws;
+	u32 m_skippedDraws;
 	u32 m_shadersLoaded;
 	u32 m_configOptionsBitSet;
 

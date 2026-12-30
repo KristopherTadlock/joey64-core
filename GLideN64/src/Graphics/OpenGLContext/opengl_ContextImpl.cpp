@@ -517,16 +517,22 @@ void ContextImpl::resetShaderProgram()
 
 void ContextImpl::drawTriangles(const graphics::Context::DrawTriangleParameters & _params)
 {
+	if (CombinerInfo::get().isDrawSkipped(_params.combiner))
+		return;
 	m_graphicsDrawer->drawTriangles(_params);
 }
 
 void ContextImpl::drawRects(const graphics::Context::DrawRectParameters & _params)
 {
+	if (CombinerInfo::get().isDrawSkipped(_params.combiner))
+		return;
 	m_graphicsDrawer->drawRects(_params);
 }
 
 void ContextImpl::drawLine(f32 _width, SPVertex * _vertices)
 {
+	if (CombinerInfo::get().isDrawSkipped(currentCombiner()))
+		return;
 	m_graphicsDrawer->drawLine(_width, _vertices);
 }
 
@@ -549,7 +555,7 @@ bool ContextImpl::isSupported(graphics::SpecialFeatures _feature) const
 	case graphics::SpecialFeatures::ImageTextures:
 		return m_glInfo.imageTextures;
 	case graphics::SpecialFeatures::ShaderProgramBinary:
-		return m_glInfo.shaderStorage;
+		return m_glInfo.shaderStorage && !glbg_available();	// combiners have no program of their own there
 	case graphics::SpecialFeatures::DepthFramebufferTextures:
 		return m_glInfo.depthTexture;
 	case graphics::SpecialFeatures::IntegerTextures:
@@ -567,7 +573,7 @@ bool ContextImpl::isSupported(graphics::SpecialFeatures _feature) const
 	case graphics::SpecialFeatures::DualSourceBlending:
 		return m_glInfo.dual_source_blending;
 	case graphics::SpecialFeatures::AsyncShaderCompilation:
-		return m_glInfo.parallelShaderCompile;
+		return m_glInfo.parallelShaderCompile || glbg_available();
 	}
 	return false;
 }

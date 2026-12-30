@@ -298,7 +298,8 @@ bool ShaderStorage::_loadFromCombinerKeys(graphics::Combiners & _combiners)
 			displayLoadProgress(L"");
 			return false;
 		}
-		pCombiner->update(true);
+		if (!glbg_available())
+			pCombiner->update(true);
 		_combiners[pCombiner->getKey()] = pCombiner;
 		progress += step;
 		if (progress > percents) {

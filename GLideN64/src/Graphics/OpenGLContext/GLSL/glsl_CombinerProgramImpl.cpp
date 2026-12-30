@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <assert.h>
 #include <Combiner.h>
@@ -7,6 +8,7 @@
 #include <Graphics/OpenGLContext/opengl_Utils.h>
 #include "glsl_Utils.h"
 #include "glsl_CombinerProgramImpl.h"
+#include "glsl_Simplify.h"
 
 using namespace glsl;
 
@@ -17,7 +19,8 @@ CombinerProgramImpl::CombinerProgramImpl(const CombinerKey & _key,
 	opengl::CachedUseProgram * _useProgram,
 	const CombinerInputs & _inputs,
 	UniformGroups && _uniforms,
-	std::unique_ptr<UniformTable> _table)
+	std::unique_ptr<UniformTable> _table,
+	const std::string & _source)
 : m_bNeedUpdate(true)
 , m_key(_key)
 , m_program(_program)
@@ -26,83 +29,125 @@ CombinerProgramImpl::CombinerProgramImpl(const CombinerKey & _key,
 , m_uniforms(std::move(_uniforms))
 , m_table(std::move(_table))
 , m_pVersion(&m_general)
+, m_pWanted(nullptr)
 , m_canFix(false)
+, m_deferred(_program == 0)
 {
 	m_general.program = m_program;
 	if (!m_table)
 		return;
-	m_table->locate(_program, m_general.sent);
+	if (!m_deferred)
+		m_table->locate(m_general.sent);
 	static const char * strOff = getenv("G64N_FIXED");
 	m_canFix = (strOff == nullptr || *strOff != '0') && FixedProgramSource::s_source != nullptr;
+	if (!_source.empty()) {
+		m_source = std::make_shared<const std::string>(_source);
+		m_table->findModes(_source);
+	}
+}
+
+namespace {
+
+// What a program's source is made of, on another thread. Of the table it takes only what stays as it is.
+struct Recipe {
+	std::shared_ptr<const std::string> source;
+	std::shared_ptr<const UniformTable> table;
+	std::vector<u32> modes;
+	bool fixed;
+};
+
+char * writeSource(void * _recipe, bool _wanted)
+{
+	std::unique_ptr<Recipe> pRecipe(static_cast<Recipe*>(_recipe));
+	if (!_wanted)
+		return nullptr;
+	return strdup((pRecipe->fixed ? simplifyShader(pRecipe->table->fixModes(*pRecipe->source, pRecipe->modes)) :
+		*pRecipe->source).c_str());
+}
+
+} // nameless namespace
+
+CombinerProgramImpl::Version::~Version()
+{
+	if (program.isNotNull())
+		glDeleteProgram(GLuint(program));
+	if (job != nullptr)
+		glbg_free(job);
 }
 
 CombinerProgramImpl::~CombinerProgramImpl()
 {
 	m_useProgram->useProgram(graphics::ObjectHandle::null);
-	glDeleteProgram(GLuint(m_program));
-	for (auto & version : m_versions) {
-		if (version->program.isNotNull())
-			glDeleteProgram(GLuint(version->program));
-		if (version->job != nullptr)
-			glbg_free(version->job);
-	}
 }
 
+// The version with the modes of this draw.
+CombinerProgramImpl::Version * CombinerProgramImpl::_find()
+{
+	m_table->getModes(m_modes);
+	if (m_pVersion != nullptr && m_pVersion != &m_general && m_pVersion->modes == m_modes)
+		return m_pVersion;
+	for (auto & version : m_versions) {
+		if (version->modes == m_modes)
+			return version.get();
+	}
+	m_versions.emplace_back(new Version);
+	Version * pVersion = m_versions.back().get();
+	pVersion->modes = m_modes;
+	return pVersion;
+}
+
+// What there is to draw with. A version with the draw's modes as constants takes a fraction of the time the general
+// program takes, to make and to draw with, so it comes first. The general one is for the draws that go on changing
+// their modes: it is made when nobody waits, and then draws until the version is worth making.
 CombinerProgramImpl::Version * CombinerProgramImpl::_version()
 {
-	if (!m_canFix)
-		return &m_general;
-	if (m_source.empty()) {
-		if (!FixedProgramSource::s_source->getFragmentShader(m_key, m_inputs, m_source)) {
+	m_pWanted = nullptr;
+	if (m_canFix && !m_source) {
+		std::string source;
+		if (FixedProgramSource::s_source->getFragmentShader(m_key, m_inputs, source)) {
+			m_table->findModes(source);
+			m_source = std::make_shared<const std::string>(source);
+		} else
 			m_canFix = false;
-			return &m_general;
+	}
+	if (m_general.job != nullptr)
+		_take(m_general);
+	const bool general = m_general.program.isNotNull();
+	if (m_canFix) {
+		Version * pVersion = _find();
+		if (pVersion->program.isNotNull())
+			return pVersion;
+		if (pVersion->job != nullptr)
+			_take(*pVersion);
+		else if (!pVersion->failed && (!general || ++pVersion->draws > 8))
+			_start(*pVersion, general ? GLBG_SOON : GLBG_NOW);
+		if (pVersion->program.isNotNull())
+			return pVersion;
+		if (!general && !pVersion->failed) {
+			if (m_versions.size() > 1 && m_general.job == nullptr && !m_general.failed)
+				_start(m_general, GLBG_LATER);
+			m_pWanted = pVersion;
+			return nullptr;
 		}
-		m_table->findModes(m_source);
 	}
-	m_table->getModes(m_modes);
-	Version * pVersion = nullptr;
-	if (m_pVersion != &m_general && m_pVersion->modes == m_modes)
-		pVersion = m_pVersion;
-	for (size_t i = 0; i < m_versions.size() && pVersion == nullptr; ++i) {
-		if (m_versions[i]->modes == m_modes)
-			pVersion = m_versions[i].get();
+	if (!general) {
+		if (m_general.job == nullptr && !m_general.failed)
+			_start(m_general, GLBG_NOW);
+		m_pWanted = m_general.failed ? nullptr : &m_general;
+		return m_general.program.isNotNull() ? &m_general : nullptr;
 	}
-	if (pVersion == nullptr) {
-		m_versions.emplace_back(new Version);
-		pVersion = m_versions.back().get();
-		pVersion->modes = m_modes;
-	}
-	if (pVersion->program.isNotNull())
-		return pVersion;
-	if (!pVersion->failed && ++pVersion->draws > 8)
-		_makeVersion(*pVersion);
-	return pVersion->program.isNotNull() ? pVersion : &m_general;
+	return &m_general;
 }
 
-void CombinerProgramImpl::_makeVersion(Version & _version)
+void CombinerProgramImpl::_start(Version & _version, glbg_rank _rank)
 {
-	// Until it is there, the general one draws the same.
-	if (_version.job != nullptr) {
-		if (!glbg_done(_version.job))
-			return;
-		const int * places;
-		const GLuint made = glbg_result(_version.job, &places);
-		if (made != 0) {
-			_version.program = graphics::ObjectHandle(made);
-			m_table->located(places, _version.sent);
-		} else
-			_version.failed = true;
-		glbg_free(_version.job);
-		_version.job = nullptr;
-		return;
-	}
 	if (glbg_available()) {
-		_version.job = FixedProgramSource::s_source->startFixedProgram(m_key, m_inputs,
-			m_table->fixModes(m_source, _version.modes), m_table->names());
+		Recipe * pRecipe = new Recipe{ m_source, m_table, _version.modes, &_version != &m_general };
+		_version.job = FixedProgramSource::s_source->startFixedProgram(m_key, m_inputs, writeSource, pRecipe, m_table->names(), _rank);
 		return;
 	}
 	const GLuint program = FixedProgramSource::s_source->createFixedProgram(m_key, m_inputs,
-		m_table->fixModes(m_source, _version.modes));
+		simplifyShader(m_table->fixModes(*m_source, _version.modes)));
 	if (program == 0) {
 		_version.failed = true;
 		return;
@@ -111,9 +156,40 @@ void CombinerProgramImpl::_makeVersion(Version & _version)
 	m_table->locate(program, _version.sent);
 }
 
+void CombinerProgramImpl::_take(Version & _version)
+{
+	if (!glbg_done(_version.job))
+		return;
+	const int * places;
+	const GLuint made = glbg_result(_version.job, &places);
+	if (made != 0) {
+		_version.program = graphics::ObjectHandle(made);
+		m_table->located(places, _version.sent);
+	} else
+		_version.failed = true;
+	glbg_free(_version.job);
+	_version.job = nullptr;
+}
+
+bool CombinerProgramImpl::isReady() const
+{
+	return !m_table || m_pVersion != nullptr;
+}
+
+void CombinerProgramImpl::makeReady()
+{
+	// Twice at most: a version, and the general one when that failed. A third time only without any.
+	for (u32 i = 0; i < 3 && !isReady() && m_pWanted != nullptr; ++i) {
+		if (m_pWanted->job != nullptr)
+			glbg_wait(m_pWanted->job);
+		update(false);
+	}
+}
+
 void CombinerProgramImpl::activate()
 {
-	m_useProgram->useProgram(m_pVersion->program);
+	if (m_pVersion != nullptr)
+		m_useProgram->useProgram(m_pVersion->program);
 }
 
 void CombinerProgramImpl::update(bool _force)
@@ -129,8 +205,10 @@ void CombinerProgramImpl::update(bool _force)
 
 	for (auto it = m_uniforms.begin(); it != m_uniforms.end(); ++it)
 		(*it)->update(_force);
-	if (m_table->changed || m_pVersion == &m_general) {
+	if (m_table->changed || m_pVersion == nullptr || m_pVersion == &m_general) {
 		m_pVersion = _version();
+		if (m_pVersion == nullptr)
+			return;
 		m_useProgram->useProgram(m_pVersion->program);
 		m_table->send(m_pVersion->sent);
 		m_table->changed = false;

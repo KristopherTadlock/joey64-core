@@ -1,3 +1,4 @@
+#include <cctype>
 #include <cstring>
 #include <iomanip>
 #include <sstream>
@@ -68,6 +69,18 @@ Declaration findUniform(const std::string & _source, const std::string & _name)
 		break;
 	}
 	return res;
+}
+
+// Is it there again, past its declaration?
+bool isUsed(const std::string & _source, const std::string & _name)
+{
+	u32 times = 0;
+	for (size_t pos = _source.find(_name); pos != std::string::npos; pos = _source.find(_name, pos + 1)) {
+		const char next = pos + _name.size() < _source.size() ? _source[pos + _name.size()] : ' ';
+		if (!isalnum(static_cast<unsigned char>(next)) && next != '_' && ++times > 1)
+			return true;
+	}
+	return false;
 }
 
 std::string baseName(const std::string & _name)
@@ -148,7 +161,7 @@ void UniformTable::findModes(const std::string & _fragmentShader)
 		default:
 			continue;
 		}
-		if (findUniform(_fragmentShader, name).begin != std::string::npos)
+		if (findUniform(_fragmentShader, name).begin != std::string::npos && isUsed(_fragmentShader, name))
 			m_modes.push_back(mode);
 	}
 
@@ -316,6 +329,15 @@ void UniformTable::locate(GLuint _program, Sent & _sent) const
 	_sent.locs.clear();
 	for (const Slot & slot : m_slots)
 		_sent.locs.push_back(glGetUniformLocation(_program, slot.name.c_str()));
+	_sent.values = m_values;
+	_sent.any = false;
+}
+
+void UniformTable::locate(Sent & _sent) const
+{
+	_sent.locs.clear();
+	for (const Slot & slot : m_slots)
+		_sent.locs.push_back(slot.loc);
 	_sent.values = m_values;
 	_sent.any = false;
 }

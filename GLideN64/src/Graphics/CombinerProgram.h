@@ -11,6 +11,9 @@ namespace graphics {
 		virtual ~CombinerProgram() {}
 		virtual void activate() = 0;
 		virtual void update(bool _force) = 0;
+		// After an update: is there a program for the next draws? Else they must wait for it, or be left out.
+		virtual bool isReady() const { return true; }
+		virtual void makeReady() {}
 
 		virtual const CombinerKey & getKey() const = 0;
 
