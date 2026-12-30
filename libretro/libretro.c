@@ -497,7 +497,12 @@ static bool on_own_thread(void)
     if (!game_thread_entered)
     {
         const char *e = getenv("N64_GL_THREAD");
-        wanted = e && *e == '1' && RDP_PLUGIN_IS_GL(current_rdp_type) && !EnableThreadedRenderer;
+#ifdef __ANDROID__
+        const bool usual = false;           /* not tried there yet */
+#else
+        const bool usual = sysconf(_SC_NPROCESSORS_ONLN) > 1;
+#endif
+        wanted = (e && *e ? *e == '1' : usual) && RDP_PLUGIN_IS_GL(current_rdp_type) && !EnableThreadedRenderer;
     }
     return wanted;
 #else
