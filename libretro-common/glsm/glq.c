@@ -1269,6 +1269,31 @@ static void *GL_APIENTRY q_map(GLenum target, GLenum access)
    return a.result;
 }
 
+static void (GL_APIENTRYP real_texture_barrier)(void);
+static void (GL_APIENTRYP real_storage_multisample)(GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLboolean);
+
+static void x_texture_barrier(const void *p) { (void)p; real_texture_barrier(); }
+static void GL_APIENTRY q_texture_barrier(void) { two(x_texture_barrier, 0, 0); }
+
+struct s_multisample { GLenum target, format; GLsizei samples, width, height; GLboolean fixed; };
+static void y_storage_multisample(void *p)
+{
+   const struct s_multisample *a = (const struct s_multisample*)p;
+   real_storage_multisample(a->target, a->samples, a->format, a->width, a->height, a->fixed);
+}
+
+static void GL_APIENTRY q_storage_multisample(GLenum target, GLsizei samples, GLenum format, GLsizei width, GLsizei height, GLboolean fixed)
+{
+   struct s_multisample a = { target, format, samples, width, height, fixed };
+   if (glq_on)
+      glq_call(y_storage_multisample, &a, "glTexStorage2DMultisample");
+   else
+      y_storage_multisample(&a);
+}
+
+static void (GL_APIENTRYP real_attrib_1f)(GLuint, GLfloat);
+static void GL_APIENTRY q_attrib_1f(GLuint index, GLfloat x) { glq_glVertexAttrib4f(index, x, 0.0f, 0.0f, 1.0f); }
+
 void *glq_proc(const char *name, void *proc)
 {
    if (!proc)
@@ -1285,6 +1310,12 @@ void *glq_proc(const char *name, void *proc)
    PROC("glDrawRangeElementsBaseVertexEXT", real_base_vertex, q_base_vertex)
    PROC("glCopyImageSubData", real_copy_image, q_copy_image)
    PROC("glCopyImageSubDataEXT", real_copy_image, q_copy_image)
+   PROC("glVertexAttrib1f", real_attrib_1f, q_attrib_1f)
+   PROC("glTextureBarrier", real_texture_barrier, q_texture_barrier)
+   PROC("glTextureBarrierNV", real_texture_barrier, q_texture_barrier)
+   PROC("glTexStorage2DMultisample", real_storage_multisample, q_storage_multisample)
+   PROC("glEnablei", real_enablei, q_enablei)
+   PROC("glDisablei", real_disablei, q_disablei)
    PROC("glEnableiEXT", real_enablei, q_enablei)
    PROC("glDisableiEXT", real_disablei, q_disablei)
    PROC("glUnmapBufferOES", real_unmap, q_unmap)
