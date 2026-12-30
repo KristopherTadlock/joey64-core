@@ -243,6 +243,10 @@ void GLInfo::init() {
 	eglImage = eglImage &&
 	        ( (isGLES2 && GraphicBufferWrapper::isSupportAvailable()) || (isGLESX && GraphicBufferWrapper::isPublicSupportAvailable()) ) &&
 		    (renderer != Renderer::PowerVR) && (renderer != Renderer::Tegra) && (renderer != Renderer::Angle);
+#else
+	// The color buffer reader for it is Android's only (see createColorBufferReader). With this on, the texture frame
+	// buffers are copied to for RDRAM is an external one that nothing ever made, and what games read there is black.
+	eglImage = false;
 #endif
 
 	if (renderer == Renderer::Intel) {
