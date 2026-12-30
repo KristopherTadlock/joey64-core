@@ -986,8 +986,9 @@ void FrameBufferList::copyAux()
 		// Don't overwrite software-rendered depth in RDRAM with a buffer that only cleared it.
 		if (config.frameBufferEmulation.copyDepthToRDRAM == Config::cdSoftwareRender && iter->m_depthClearOnly)
 			continue;
-		FrameBuffer_CopyToRDRAM(iter->m_startAddress, true);
+		ColorBufferToRDRAM::get().copyAuxToRDRAM(iter->m_startAddress);
 	}
+	fbcopy_small_end();
 }
 
 void FrameBufferList::removeAux()

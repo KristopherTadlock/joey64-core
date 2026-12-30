@@ -7,6 +7,8 @@
 
 #ifndef HAVE_GLQ
 bool fbcopy_start(const struct fbcopy *job) { (void)job; return false; }
+bool fbcopy_small(const struct fbcopy *job) { (void)job; return false; }
+void fbcopy_small_end(void) { }
 bool fbcopy_pending(uint32_t address) { (void)address; return false; }
 void fbcopy_reset(bool gl) { (void)gl; }
 void fbcopy_finish(void) { }
@@ -69,6 +71,22 @@ struct slot
    unsigned time;
 };
 
+/* The small pictures, one below the other in one picture */
+#define SMALLS     64
+#define SMALL_W    64
+#define SMALL_ROWS 512
+static struct
+{
+   struct fbcopy job[SMALLS];
+   uint32_t at[SMALLS];                    /* the first row */
+   uint32_t first[SMALLS], last[SMALLS];   /* its pages */
+   unsigned count, rows;
+   struct glq_picture picture;
+   struct glq_rows sent;
+   bool made, ended;
+   uint8_t *pixels;
+} small;
+
 static struct slot slots[SLOTS];
 static struct buffer buffers[BUFFERS];
 static struct edge edges[EDGES];       /* of the copy of this number, modulo EDGES */
@@ -77,7 +95,7 @@ static size_t page;
 static int on = -1;
 static struct sigaction before;
 static pthread_t owner, drawer;    /* the emulator's thread, the frontend's */
-static unsigned copies, landings, lost, refused, alone;
+static unsigned copies, landings, lost, refused, alone, smalls, small_landings;
 static int talk;                   /* N64_FB_ONDEMAND_LOG=1: who reads, and counts */
 
 static void report(void)
@@ -85,6 +103,8 @@ static void report(void)
    if (talk)
       fprintf(stderr, "pictures for RDRAM: %u on demand, of which read %u, lost %u; the old way: %u read every time, %u can't\n",
             copies, landings, lost, alone, refused);
+   if (talk && smalls)
+      fprintf(stderr, "small pictures for RDRAM: %u, read together %u times\n", smalls, small_landings);
 }
 
 static size_t row_bytes(const struct fbcopy *job) { return (size_t)job->w * 4; }
@@ -214,10 +234,78 @@ static void land(struct slot *s)
    do_fills(s, job.address, job.address + job.row_bytes * job.rows);
 }
 
+static bool in_small(uint32_t first, uint32_t last)
+{
+   unsigned i;
+   for (i = 0; i < small.count; i++)
+   {
+      if (small.first[i] < last && first < small.last[i])
+         return true;
+   }
+   return false;
+}
+
+/* Their pages are the game's again; none is left. */
+static void unlock_small(void)
+{
+   unsigned i;
+   for (i = 0; i < small.count; i++)
+      mprotect(small.job[i].rdram + small.first[i], small.last[i] - small.first[i], PROT_READ | PROT_WRITE);
+   small.count = small.rows = 0;
+   small.ended = false;
+}
+
+static void land_small(void)
+{
+   const unsigned count = small.count, rows = small.rows;
+   unsigned i;
+   if (count == 0)
+      return;
+   unlock_small();
+   if (!glq_ready())
+   {
+      lost++;
+      return;
+   }
+   small_landings++;
+   glq_wait(glq_collect_rows(&small.sent, &small.picture, SMALL_W, rows, small.pixels));
+   for (i = 0; i < count; i++)
+   {
+      const struct fbcopy *job = &small.job[i];
+      uint32_t own[SMALL_W * SMALL_W];     /* put takes rows as wide as the picture */
+      int y;
+      for (y = 0; y < job->h; y++)
+         memcpy(own + y * job->w, small.pixels + (small.at[i] + y) * SMALL_W * 4, job->w * 4);
+      job->put(job, (const uint8_t*)own, 0, job->rows, job->rdram + job->address);
+   }
+}
+
 static void handler(int sig, siginfo_t *info, void *context)
 {
    const uint8_t *at = (const uint8_t*)info->si_addr;
    unsigned i;
+   for (i = 0; i < small.count; i++)
+   {
+      const struct fbcopy *job = &small.job[i];
+      if (at < job->rdram + small.first[i] || at >= job->rdram + small.last[i])
+         continue;
+      if (glq_working() && pthread_equal(pthread_self(), drawer))
+      {
+         glq_settle();             /* as below */
+         if (small.count == 0)
+            return;
+      }
+      if (glq_working() && !pthread_equal(pthread_self(), owner))
+      {
+         unlock_small();
+         lost++;
+         return;
+      }
+      if (talk && small_landings < 40)
+         fprintf(stderr, "small picture %x: touched at %x\n", job->address, (unsigned)(at - job->rdram));
+      land_small();
+      return;
+   }
    for (i = 0; i < SLOTS; i++)
    {
       struct slot *s = &slots[i];
@@ -365,6 +453,8 @@ bool fbcopy_start(const struct fbcopy *job)
       return false;
    }
 
+   if (in_small(first, last))
+      land_small();
    s = at_address(job->address);
    if (s && s->left_alone > 0)
    {
@@ -429,7 +519,7 @@ bool fbcopy_start(const struct fbcopy *job)
       buffer->h = job->h;
    }
    bindFBO(GL_READ_FRAMEBUFFER);  /* glsm binds only when it must */
-   glq_take_picture(&buffer->picture, job->x, job->y, job->src_w, job->src_h, job->w, job->h, job->smooth);
+   glq_take_picture(&buffer->picture, job->x, job->y, job->src_w, job->src_h, job->w, job->h, 0, job->smooth);
 
    owner    = pthread_self();
    s->job   = *job;
@@ -456,6 +546,63 @@ bool fbcopy_start(const struct fbcopy *job)
    if (++copies % 25 == 0)
       report();
    return true;
+}
+
+bool fbcopy_small(const struct fbcopy *job)
+{
+   const uint32_t end = job->address + job->row_bytes * job->rows;
+   uint32_t first, last;
+   unsigned i;
+   if (!fbcopy_available() || job->w <= 0 || job->w > SMALL_W || job->h <= 0 || job->h > SMALL_W || job->rows != (uint32_t)job->h)
+      return false;
+   first = (uint32_t)(job->address & ~(page - 1));
+   last  = (uint32_t)((end + page - 1) & ~(page - 1));
+   for (i = 0; i < SLOTS; i++)
+   {
+      if (overlap(&slots[i], first, last))
+         return false;
+   }
+   if (small.ended || small.count == SMALLS || small.rows + job->h > SMALL_ROWS)
+      land_small();                /* those before it */
+   for (i = 0; i < small.count; i++)
+   {
+      const struct fbcopy *other = &small.job[i];
+      if (job->address < other->address + other->row_bytes * other->rows && other->address < end)
+      {
+         land_small();             /* the same place again: one after the other */
+         break;
+      }
+   }
+   if (!small.made)
+   {
+      small.pixels = (uint8_t*)malloc(SMALL_W * SMALL_ROWS * 4);
+      if (!small.pixels)
+         return false;
+      glq_make_picture(&small.picture, SMALL_W, SMALL_ROWS);
+      small.made = true;
+   }
+   bindFBO(GL_READ_FRAMEBUFFER);
+   glq_take_picture(&small.picture, job->x, job->y, job->src_w, job->src_h, job->w, job->h, small.rows, job->smooth);
+   owner = pthread_self();
+   i = small.count;
+   small.job[i]   = *job;
+   small.at[i]    = small.rows;
+   small.first[i] = first;
+   small.last[i]  = last;
+   small.rows    += job->h;
+   small.count++;
+   mprotect(job->rdram + first, last - first, PROT_NONE);
+   if (++smalls % 100 == 0)
+      report();
+   return true;
+}
+
+void fbcopy_small_end(void)
+{
+   if (small.count == 0 || small.ended)
+      return;
+   small.ended = true;
+   glq_send_rows(&small.sent, &small.picture, SMALL_W, small.rows);
 }
 
 bool fbcopy_fill(uint32_t address, uint32_t row_bytes, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint32_t value)
@@ -501,6 +648,7 @@ void fbcopy_drawer(void)
 void fbcopy_finish(void)
 {
    unsigned i;
+   land_small();
    for (i = 0; i < SLOTS; i++)
    {
       if (slots[i].locked)
@@ -511,8 +659,16 @@ void fbcopy_finish(void)
 void fbcopy_reset(bool gl)
 {
    unsigned i;
-   if (copies)
+   if (copies || smalls)
       report();
+   unlock_small();
+   if (small.made && gl)
+   {
+      glq_drop_rows(&small.sent);
+      glq_make_picture(&small.picture, 0, 0);
+   }
+   free(small.pixels);
+   memset(&small, 0, sizeof(small));
    for (i = 0; i < EDGES; i++)
    {
       if (edges[i].fetching && gl)
@@ -535,6 +691,6 @@ void fbcopy_reset(bool gl)
    }
    memset(buffers, 0, sizeof(buffers));
    glq_forget_reader(gl);
-   copies = landings = lost = refused = alone = 0;
+   copies = landings = lost = refused = alone = smalls = small_landings = 0;
 }
 #endif

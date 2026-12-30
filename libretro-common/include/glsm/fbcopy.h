@@ -37,6 +37,12 @@ struct fbcopy
 bool fbcopy_available(void);
 /* False: not this time, copy it yourself. */
 bool fbcopy_start(const struct fbcopy *job);
+/* The same for a small picture (at most 64 by 64) that the game draws beside its big one, to look at soon: Pokemon Snap
+ * draws one of 8 by 8 for each Pokemon in view, to see whether it is hidden. They are kept together, and wait for one
+ * read of all of them. Nothing of it is late: the pages it shares with something else are locked too. */
+bool fbcopy_small(const struct fbcopy *job);
+/* The last of them for now: the GPU may start. */
+void fbcopy_small_end(void);
 /* The game fills words x0 to x1 - 1 of the rows y0 to y1 - 1 of the picture at this address, as it does before it draws
  * the next one there. True: done, or kept to be done after the picture is put there. False: do it yourself. */
 bool fbcopy_fill(uint32_t address, uint32_t row_bytes, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint32_t value);

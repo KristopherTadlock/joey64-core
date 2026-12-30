@@ -895,7 +895,7 @@ void glq_make_picture(struct glq_picture *p, int w, int h)
       y_picture(&a);
 }
 
-struct a_take { struct glq_picture *p; GLint x, y, src_w, src_h, w, h; bool smooth; };
+struct a_take { struct glq_picture *p; GLint x, y, src_w, src_h, w, h, to_y; bool smooth; };
 
 static void x_take(const void *args)
 {
@@ -906,16 +906,16 @@ static void x_take(const void *args)
    if (scissor)
       glDisable(GL_SCISSOR_TEST);
    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, a->p->framebuffer);
-   glBlitFramebuffer(a->x, a->y, a->x + a->src_w, a->y + a->src_h, 0, 0, a->w, a->h,
+   glBlitFramebuffer(a->x, a->y, a->x + a->src_w, a->y + a->src_h, 0, a->to_y, a->w, a->to_y + a->h,
          GL_COLOR_BUFFER_BIT, a->smooth ? GL_LINEAR : GL_NEAREST);
    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw);
    if (scissor)
       glEnable(GL_SCISSOR_TEST);
 }
 
-void glq_take_picture(struct glq_picture *p, int x, int y, int src_w, int src_h, int w, int h, bool smooth)
+void glq_take_picture(struct glq_picture *p, int x, int y, int src_w, int src_h, int w, int h, int to_y, bool smooth)
 {
-   const struct a_take args = { p, x, y, src_w, src_h, w, h, smooth };
+   const struct a_take args = { p, x, y, src_w, src_h, w, h, to_y, smooth };
    if (!glq_on)
    {
       x_take(&args);
@@ -941,7 +941,7 @@ static struct
    int state;                      /* 0: not tried, 1: works, -1: doesn't */
    GLuint program, buffer, sampler;
    GLint place;
-   GLsizeiptr bytes;
+   long bytes;
    void (GL_APIENTRYP dispatch)(GLuint, GLuint, GLuint);
    void (GL_APIENTRYP barrier)(GLbitfield);
 } reader;
@@ -1027,12 +1027,12 @@ void glq_forget_reader(bool gl)
    memset(&reader, 0, sizeof(reader));
 }
 
-static bool read_rows(GLuint picture, GLint w, GLint row, GLint rows, void *to)
+/* has the GPU leave the rows in the buffer; nobody waits */
+static bool send_rows(GLuint picture, GLint w, GLint row, GLint rows, GLuint buffer, long *have)
 {
-   const GLsizeiptr bytes = (GLsizeiptr)w * rows * 4;
+   const long bytes = (long)w * rows * 4;
    GLint program, unit, texture, sampler, storage, storage_0;
-   const void *from;
-   if (rows < READER_ROWS || !have_reader())
+   if (!have_reader())
       return false;
    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
    glGetIntegerv(GL_ACTIVE_TEXTURE, &unit);
@@ -1042,25 +1042,19 @@ static bool read_rows(GLuint picture, GLint w, GLint row, GLint rows, void *to)
    glGetIntegerv(X_STORAGE_BUFFER_BINDING, &storage);
    glGetIntegeri_v(X_STORAGE_BUFFER_BINDING, 0, &storage_0);
 
-   glBindBuffer(X_SHADER_STORAGE_BUFFER, reader.buffer);
-   if (bytes > reader.bytes)
+   glBindBuffer(X_SHADER_STORAGE_BUFFER, buffer);
+   if (bytes > *have)
    {
       glBufferData(X_SHADER_STORAGE_BUFFER, bytes, NULL, GL_STREAM_READ);
-      reader.bytes = bytes;
+      *have = bytes;
    }
-   glBindBufferBase(X_SHADER_STORAGE_BUFFER, 0, reader.buffer);
+   glBindBufferBase(X_SHADER_STORAGE_BUFFER, 0, buffer);
    glBindTexture(GL_TEXTURE_2D, picture);
    glBindSampler(0, reader.sampler);
    glUseProgram(reader.program);
    glUniform3i(reader.place, w, row, rows);
    reader.dispatch((w + 15) / 16, (rows + 3) / 4, 1);
    reader.barrier(X_BUFFER_UPDATE_BARRIER);
-   from = glMapBufferRange(X_SHADER_STORAGE_BUFFER, 0, bytes, GL_MAP_READ_BIT);
-   if (from)
-   {
-      memcpy(to, from, bytes);
-      glUnmapBuffer(X_SHADER_STORAGE_BUFFER);
-   }
 
    glUseProgram(program);
    glBindSampler(0, sampler);
@@ -1068,7 +1062,29 @@ static bool read_rows(GLuint picture, GLint w, GLint row, GLint rows, void *to)
    glActiveTexture(unit);
    glBindBufferBase(X_SHADER_STORAGE_BUFFER, 0, storage_0);
    glBindBuffer(X_SHADER_STORAGE_BUFFER, storage);
+   return true;
+}
+
+static bool copy_rows(GLuint buffer, GLsizeiptr bytes, void *to)
+{
+   const void *from;
+   GLint storage;
+   glGetIntegerv(X_STORAGE_BUFFER_BINDING, &storage);
+   glBindBuffer(X_SHADER_STORAGE_BUFFER, buffer);
+   from = glMapBufferRange(X_SHADER_STORAGE_BUFFER, 0, bytes, GL_MAP_READ_BIT);
+   if (from)
+   {
+      memcpy(to, from, bytes);
+      glUnmapBuffer(X_SHADER_STORAGE_BUFFER);
+   }
+   glBindBuffer(X_SHADER_STORAGE_BUFFER, storage);
    return from != NULL;
+}
+
+static bool read_rows(GLuint picture, GLint w, GLint row, GLint rows, void *to)
+{
+   return rows >= READER_ROWS && have_reader() && send_rows(picture, w, row, rows, reader.buffer, &reader.bytes)
+         && copy_rows(reader.buffer, (GLsizeiptr)w * rows * 4, to);
 }
 
 struct a_fetch { struct glq_picture *p; GLint w, row, rows; void *to; };
@@ -1101,6 +1117,72 @@ uint64_t glq_fetch_picture(struct glq_picture *p, int w, int row, int rows, void
    *(struct a_fetch*)glq_add(x_fetch, sizeof(args)) = args;
    glq_commit();
    return head;
+}
+
+/* The same in two steps, for what is looked at later. */
+struct a_send { struct glq_picture *p; struct glq_rows *r; GLint w, rows; void *to; };
+
+static void x_send_rows(const void *args)
+{
+   const struct a_send *a = (const struct a_send*)args;
+   if (have_reader())
+   {
+      if (!a->r->buffer)
+         glGenBuffers(1, &a->r->buffer);
+      a->r->sent = send_rows(a->p->texture, a->w, 0, a->rows, a->r->buffer, &a->r->bytes);
+   }
+   glFlush();                      /* now, not with whatever comes next */
+}
+
+static void x_collect_rows(const void *args)
+{
+   const struct a_send *a = (const struct a_send*)args;
+   const struct a_fetch rows = { a->p, a->w, 0, a->rows, a->to };
+   if (!a->r->sent || !copy_rows(a->r->buffer, (GLsizeiptr)a->w * a->rows * 4, a->to))
+      x_fetch(&rows);
+   a->r->sent = false;
+}
+
+void glq_send_rows(struct glq_rows *r, struct glq_picture *p, int w, int rows)
+{
+   const struct a_send args = { p, r, w, rows, NULL };
+   if (!glq_on)
+   {
+      x_send_rows(&args);
+      return;
+   }
+   *(struct a_send*)glq_add(x_send_rows, sizeof(args)) = args;
+   glq_commit();
+   publish();
+}
+
+uint64_t glq_collect_rows(struct glq_rows *r, struct glq_picture *p, int w, int rows, void *to)
+{
+   const struct a_send args = { p, r, w, rows, to };
+   if (!glq_on)
+   {
+      x_collect_rows(&args);
+      return 0;
+   }
+   *(struct a_send*)glq_add(x_collect_rows, sizeof(args)) = args;
+   glq_commit();
+   return head;
+}
+
+static void y_drop_rows(void *args)
+{
+   struct glq_rows *r = (struct glq_rows*)args;
+   if (r->buffer)
+      glDeleteBuffers(1, &r->buffer);
+   memset(r, 0, sizeof(*r));
+}
+
+void glq_drop_rows(struct glq_rows *r)
+{
+   if (glq_on)
+      glq_call(y_drop_rows, r, "rows of a picture");
+   else
+      y_drop_rows(r);
 }
 
 /* ---- names: some are kept ready, so making an object waits only now and then ---- */

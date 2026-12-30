@@ -53,10 +53,22 @@ struct glq_picture
 };
 /* Makes it (again), or with a width of 0 deletes it. Waits. */
 void glq_make_picture(struct glq_picture *p, int w, int h);
-/* A rectangle of the framebuffer bound for reading, scaled to w x h. Changes no GL state. */
-void glq_take_picture(struct glq_picture *p, int x, int y, int src_w, int src_h, int w, int h, bool smooth);
+/* A rectangle of the framebuffer bound for reading, scaled to w x h, from row to_y on. Changes no GL state. */
+void glq_take_picture(struct glq_picture *p, int x, int y, int src_w, int src_h, int w, int h, int to_y, bool smooth);
 /* Rows of it into memory, as RGBA8; they are there after glq_wait with the answer. */
 uint64_t glq_fetch_picture(struct glq_picture *p, int w, int row, int rows, void *to);
+/* The first rows of it in two steps: the GPU starts on them now, and they are collected later (after glq_wait with the
+ * answer), when it is likely done. */
+struct glq_rows
+{
+   unsigned buffer;
+   long bytes;
+   bool sent;
+};
+void glq_send_rows(struct glq_rows *r, struct glq_picture *p, int w, int rows);
+uint64_t glq_collect_rows(struct glq_rows *r, struct glq_picture *p, int w, int rows, void *to);
+/* Waits. */
+void glq_drop_rows(struct glq_rows *r);
 /* What fetching made on the GPU; gl: the context is still there. */
 void glq_forget_reader(bool gl);
 void glq_wait(uint64_t until);

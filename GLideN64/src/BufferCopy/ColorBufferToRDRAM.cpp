@@ -308,6 +308,46 @@ bool ColorBufferToRDRAM::_copyOnDemand(const GraphicsDrawer::BlitOrCopyRectParam
 	return true;
 }
 
+/* A small picture beside the big one: the game looks at it soon, but not at once. */
+bool ColorBufferToRDRAM::_copySmall(u32 _address)
+{
+	FrameBuffer * pBuffer = frameBufferList().findBuffer(_address);
+	const FramebufferTextureFormats & format = gfxContext.getFramebufferTextureFormats();
+	if (pBuffer == nullptr || !pBuffer->isAuxiliary() || pBuffer->m_isOBScreen || pBuffer->m_isDepthBuffer ||
+		pBuffer->m_startAddress != _address || pBuffer->m_size < G_IM_SIZ_16b || (pBuffer->m_startAddress & 3) != 0 ||
+		pBuffer->m_scale != 1.0f || config.video.multisampling != 0 || gDP.m_subscreen || VI.width == 0 ||
+		format.colorType != datatype::UNSIGNED_BYTE || format.colorFormat != colorFormat::RGBA)
+		return false;
+
+	fbcopy job = {};
+	job.row_bytes = pBuffer->m_width << pBuffer->m_size >> 1;
+	job.rows = std::min((u32)VI_GetMaxBufferHeight(pBuffer->m_width),
+		cutHeight(pBuffer->m_startAddress, pBuffer->m_height, job.row_bytes));
+	job.w = job.src_w = static_cast<int>(pBuffer->m_width);
+	job.h = job.src_h = static_cast<int>(job.rows);
+	job.rdram = RDRAM;
+	job.address = pBuffer->m_startAddress;
+	job.put = _putRows;
+	job.args[0] = m_blueNoiseIdx + 1;
+	job.args[1] = pBuffer->m_size;
+	gfxContext.bindFramebuffer(bufferTarget::READ_FRAMEBUFFER, pBuffer->m_FBO);
+	if (!fbcopy_small(&job))
+		return false;
+
+	m_blueNoiseIdx++;
+	frameBufferList().setCurrentDrawBuffer();
+	pBuffer->m_copiedToRdram = true;
+	gDP.changed |= CHANGED_SCISSOR;
+	return true;
+}
+
+void ColorBufferToRDRAM::copyAuxToRDRAM(u32 _address)
+{
+	if (isMemoryWritable(RDRAM + _address, gDP.colorImage.width << gDP.colorImage.size >> 1) && _copySmall(_address))
+		return;
+	copyToRDRAM(_address, true);
+}
+
 void ColorBufferToRDRAM::copyToRDRAM(u32 _address, bool _sync, bool _finished)
 {
 	if (!isMemoryWritable(RDRAM + _address, gDP.colorImage.width << gDP.colorImage.size >> 1))

@@ -25,6 +25,8 @@ public:
 	// _finished: the game is done with the picture, so it may be put there when it is first looked at
 	void copyToRDRAM(u32 _address, bool _sync, bool _finished = false);
 	void copyChunkToRDRAM(u32 _startAddress);
+	// An auxiliary picture, all at once with the others (fbcopy_small_end) when there is a small way
+	void copyAuxToRDRAM(u32 _address);
 
 	static ColorBufferToRDRAM & get();
 
@@ -47,6 +49,7 @@ private:
 
 	// The whole picture, put into RDRAM only when something looks at it there (glsm/fbcopy.h).
 	bool _copyOnDemand(const GraphicsDrawer::BlitOrCopyRectParams & _params);
+	bool _copySmall(u32 _address);
 	static void _putRows(const fbcopy * _job, const u8 * _pixels, u32 _y0, u32 _y1, u8 * _dst);
 	static void _onDone(const fbcopy * _job);
 
