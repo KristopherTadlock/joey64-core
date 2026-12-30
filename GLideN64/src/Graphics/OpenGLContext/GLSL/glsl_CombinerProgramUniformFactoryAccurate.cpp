@@ -1,5 +1,6 @@
 #include "glsl_CombinerProgramUniformFactoryAccurate.h"
 #include <Config.h>
+#include <VI.h>
 #include <FrameBuffer.h>
 #include <Textures.h>
 #include <DisplayWindow.h>
@@ -36,7 +37,7 @@ public:
 			if (config.graphics2D.enableNativeResTexrects != 0 && gDP.otherMode.textureFilter != G_TF_POINT) {
 				scale[0] = scale[1] = 1.0f;
 			} else {
-				scale[0] = scale[1] = static_cast<float>(config.frameBufferEmulation.nativeResFactor);
+				scale[0] = scale[1] = VI_GetNativeScale();
 			}
 
 			if (config.frameBufferEmulation.nativeResFactor != 0) {

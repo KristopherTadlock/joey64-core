@@ -200,7 +200,12 @@ extern "C" void Config_LoadConfig()
 	config.video.multisampling = MultiSampling;
 	
 	// Overscan
-	config.frameBufferEmulation.enableOverscan = EnableOverscan;
+	// With nothing to cut off, the pass that does it is a copy of the whole picture for nothing. G64N_OVERSCAN_PASS=1 keeps it.
+	{
+		const char * keep = getenv("G64N_OVERSCAN_PASS");
+		config.frameBufferEmulation.enableOverscan = EnableOverscan != 0 &&
+			((OverscanLeft | OverscanRight | OverscanTop | OverscanBottom) != 0 || (keep != nullptr && *keep == '1'));
+	}
 	// NTSC
 	config.frameBufferEmulation.overscanNTSC.left = OverscanLeft;
 	config.frameBufferEmulation.overscanNTSC.right = OverscanRight;

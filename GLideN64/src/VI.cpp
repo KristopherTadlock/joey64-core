@@ -1,5 +1,7 @@
 #include "GLideN64.h"
 #include <math.h>
+#include <stdlib.h>
+#include <algorithm>
 #include "Types.h"
 #include "VI.h"
 #include <glsm/fskip.h>
@@ -30,6 +32,34 @@ u16 VI_GetMaxBufferHeight(u16 _width)
 		return VI.PAL ? 580 : 480;
 
 	return VI.PAL ? 290 : 240;
+}
+
+// 2x is 640x480 for a 320x240 picture. A game whose picture is wider and taller (GoldenEye's menus, 440x330) got 880x660
+// for the same window: twice the pixels, thrown away when they are shown. Such a picture is drawn as big as a 320 wide one.
+// A wide picture with a normal height (640x240) keeps the factor, or it would lose lines. G64N_WIDE=1: the factor for all.
+static f32 g_nativeScale = 0.0f;
+
+f32 VI_GetNativeScale()
+{
+	const u32 factor = config.frameBufferEmulation.nativeResFactor;
+	return g_nativeScale > 0.0f && g_nativeScale < factor ? g_nativeScale : static_cast<f32>(factor);
+}
+
+static void _updateNativeScale()
+{
+	static const bool off = [] { const char * e = getenv("G64N_WIDE"); return e != nullptr && *e == '1'; }();
+	const u32 factor = config.frameBufferEmulation.nativeResFactor;
+	if (VI.width == 0 || VI.height == 0)
+		return; // nothing shown: as it was
+	if (off || factor < 2 || VI.width <= 320 || VI.height <= 288) {
+		g_nativeScale = 0.0f;
+		return;
+	}
+	const f32 width = 320.0f * factor;
+	f32 scale = std::max(width / VI.width, 1.0f);
+	if (scale > 1.0f && scale * VI.width < width)
+		scale = nextafterf(scale, 1000.0f); // the texture's width is cut to a whole number
+	g_nativeScale = scale;
 }
 
 void VI_UpdateSize()
@@ -84,6 +114,7 @@ void VI_UpdateSize()
 	}
 	if (VI.height % 2 == 1)
 		--VI.height;
+	_updateNativeScale();
 
 //	const int fsaa = ((*REG.VI_STATUS) >> 8) & 3;
 //	const int divot = ((*REG.VI_STATUS) >> 4) & 1;

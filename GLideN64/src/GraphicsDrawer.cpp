@@ -1108,7 +1108,7 @@ void GraphicsDrawer::drawLine(u32 _v0, u32 _v1, float _width, u32 _flag)
 	if (config.frameBufferEmulation.nativeResFactor == 0)
 		lineWidth *= dwnd().getScaleX();
 	else
-		lineWidth *= config.frameBufferEmulation.nativeResFactor;
+		lineWidth *= VI_GetNativeScale();
 
 	if (lineWidth > m_maxLineWidth) {
 		_drawThickLine(_v0, _v1, _width * 0.5f, _flag);

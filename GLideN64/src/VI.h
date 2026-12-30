@@ -37,6 +37,8 @@ extern VIInfo VI;
 void VI_UpdateSize();
 void VI_UpdateScreen();
 u16 VI_GetMaxBufferHeight(u16 _width);
+// How many times bigger than the N64's the pictures are drawn: nativeResFactor (not for 0, the window's size).
+f32 VI_GetNativeScale();
 
 #endif
 

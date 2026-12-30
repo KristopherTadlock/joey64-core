@@ -119,8 +119,8 @@ void DepthBuffer::_initDepthBufferTexture(const FrameBuffer * _pBuffer, CachedTe
 			_pTexture->width = static_cast<u16>(dwnd().getWidth());
 			_pTexture->height = static_cast<u16>(static_cast<u32>(static_cast<f32>(maxHeight) * dwnd().getScaleX()));
 		} else {
-			_pTexture->width = static_cast<u16>(VI.width * config.frameBufferEmulation.nativeResFactor);
-			_pTexture->height = static_cast<u16>(maxHeight * config.frameBufferEmulation.nativeResFactor);
+			_pTexture->width = static_cast<u16>(VI.width * VI_GetNativeScale());
+			_pTexture->height = static_cast<u16>(maxHeight * VI_GetNativeScale());
 		}
 		_pTexture->address = gDP.depthImageAddress;
 		_pTexture->clampWidth = static_cast<u16>(VI.width);
@@ -174,8 +174,8 @@ void DepthBuffer::_initDepthBufferRenderbuffer(FrameBuffer * _pBuffer)
 			m_depthRenderbufferWidth = dwnd().getWidth();
 			height = static_cast<u32>(static_cast<f32>(VI_GetMaxBufferHeight(static_cast<u16>(VI.width))) * dwnd().getScaleX());
 		} else {
-			m_depthRenderbufferWidth = VI.width * config.frameBufferEmulation.nativeResFactor;
-			height = VI_GetMaxBufferHeight(static_cast<u16>(VI.width)) * config.frameBufferEmulation.nativeResFactor;
+			m_depthRenderbufferWidth = static_cast<u32>(VI.width * VI_GetNativeScale());
+			height = static_cast<u32>(VI_GetMaxBufferHeight(static_cast<u16>(VI.width)) * VI_GetNativeScale());
 		}
 	}
 

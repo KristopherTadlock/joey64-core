@@ -159,7 +159,7 @@ void FrameBuffer::init(u32 _address, u16 _format, u16 _size, u16 _width, bool _c
 	if (isAuxiliary() && config.frameBufferEmulation.copyAuxToRDRAM != 0) {
 		m_scale = 1.0f;
 	} else if (config.frameBufferEmulation.nativeResFactor != 0 && config.frameBufferEmulation.enable != 0) {
-		m_scale = static_cast<float>(config.frameBufferEmulation.nativeResFactor);
+		m_scale = VI_GetNativeScale();
 	} else {
 		m_scale = std::max(dwnd().getScaleX(), 1.0f);
 	}
@@ -868,7 +868,7 @@ void FrameBufferList::saveBuffer(u32 _address, u16 _format, u16 _size, u16 _widt
 
 	const float scaleX = config.frameBufferEmulation.nativeResFactor == 0 ?
 		wnd.getScaleX() :
-		static_cast<float>(config.frameBufferEmulation.nativeResFactor);
+		VI_GetNativeScale();
 
 	if (m_pCurrent == nullptr || m_pCurrent->m_startAddress != _address || m_pCurrent->m_width != _width)
 		m_pCurrent = findBuffer(_address);
