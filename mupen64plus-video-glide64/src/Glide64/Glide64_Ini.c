@@ -10,7 +10,7 @@
 #include "libretro_private.h"
 
 extern uint8_t microcode[4096];
-/* how much of the frame goes back to the game memory: 3 all, 2 as the game list says, 1 less, 0 never */
+/* how much of the frame goes back to the game memory: 2 and 3 all, 1 less, 0 never */
 uint32_t gfx_plugin_accuracy = 2;
 extern SETTINGS settings;
 

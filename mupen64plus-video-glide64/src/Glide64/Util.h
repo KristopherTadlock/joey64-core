@@ -56,7 +56,7 @@ extern "C" {
 #define NOT_TMU2	0x02
 
 /* Is the depth of a triangle to go into RDRAM too? */
-#define DEPTH_TO_RDRAM() (gfx_plugin_accuracy >= 3 && fb_depth_render_enabled && dzdx && (rdp.flags & ZBUF_UPDATE))
+#define DEPTH_TO_RDRAM() (gfx_plugin_accuracy >= 2 && fb_depth_render_enabled && dzdx && (rdp.flags & ZBUF_UPDATE))
 
 void draw_fan(const grVertex *corners, unsigned count);
 
