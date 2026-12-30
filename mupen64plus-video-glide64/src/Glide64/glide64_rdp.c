@@ -1515,6 +1515,14 @@ static void rdp_setcolorimage(uint32_t w0, uint32_t w1)
                      (prev_fb->width == cur_fb->width)) // for Pokemon Stadium
                   CopyFrameBuffer();
             }
+            else if (settings.ucode == ucode_CBFD && cur_fb->size == G_IM_SIZ_8b)
+            {
+               /* Conker's shadow is drawn into an 8-bit picture, which can't be done here, and shown as one minus
+                * that: left at zero it is a dark square. No shadow, then. */
+               uint32_t bytes = cur_fb->width * (cur_fb->height + 1); /* the last row is not counted */
+               if (cur_fb->addr < BMASK && bytes <= BMASK - cur_fb->addr)
+                  memset(gfx_info.RDRAM + cur_fb->addr, 0xff, bytes);
+            }
             cur_fb->status = CI_AUX;
             break;
          case CI_ZIMG:
