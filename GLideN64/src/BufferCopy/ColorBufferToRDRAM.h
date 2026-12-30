@@ -22,7 +22,8 @@ public:
 	void init();
 	void destroy();
 
-	void copyToRDRAM(u32 _address, bool _sync);
+	// _finished: the game is done with the picture, so it may be put there when it is first looked at
+	void copyToRDRAM(u32 _address, bool _sync, bool _finished = false);
 	void copyChunkToRDRAM(u32 _startAddress);
 
 	static ColorBufferToRDRAM & get();

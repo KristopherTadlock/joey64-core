@@ -308,13 +308,13 @@ bool ColorBufferToRDRAM::_copyOnDemand(const GraphicsDrawer::BlitOrCopyRectParam
 	return true;
 }
 
-void ColorBufferToRDRAM::copyToRDRAM(u32 _address, bool _sync)
+void ColorBufferToRDRAM::copyToRDRAM(u32 _address, bool _sync, bool _finished)
 {
 	if (!isMemoryWritable(RDRAM + _address, gDP.colorImage.width << gDP.colorImage.size >> 1))
 		return;
 	const bool disabled = config.frameBufferEmulation.copyToRDRAM == Config::CopyToRDRAM::ctDisable && config.frameBufferEmulation.fbInfoDisabled != 0;
 	bool onDemand = false;
-	if (!_prepareCopy(_address, _sync || disabled ? nullptr : &onDemand) || disabled || onDemand)
+	if (!_prepareCopy(_address, (_sync && !_finished) || disabled ? nullptr : &onDemand) || disabled || onDemand)
 		return;
 
 	const u32 numBytes = (m_pCurFrameBuffer->m_width*m_pCurFrameBuffer->m_height) << m_pCurFrameBuffer->m_size >> 1;

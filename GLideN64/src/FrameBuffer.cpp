@@ -1813,9 +1813,9 @@ void FrameBuffer_ActivateBufferTextureBG(u32 t, u32 _frameBufferAddress)
 	gDP.changed |= CHANGED_FB_TEXTURE;
 }
 
-void FrameBuffer_CopyToRDRAM(u32 _address, bool _sync)
+void FrameBuffer_CopyToRDRAM(u32 _address, bool _sync, bool _finished)
 {
-	ColorBufferToRDRAM::get().copyToRDRAM(_address, _sync);
+	ColorBufferToRDRAM::get().copyToRDRAM(_address, _sync, _finished);
 }
 
 void FrameBuffer_CopyChunkToRDRAM(u32 _address)
