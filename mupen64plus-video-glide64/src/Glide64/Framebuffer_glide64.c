@@ -59,6 +59,7 @@
 #include "GlideExtensions.h"
 #include "rdp.h"
 #include "Util.h"
+#include <glsm/fbcopy.h>
 
 #define ZLUT_SIZE 0x40000
 
@@ -923,6 +924,34 @@ void DrawWholeFrameBufferToScreen(void)
           (gDP.colorImage.width * gDP.colorImage.height) << g_gdp.fb_size >> 1);
 }
 
+/* CopyFrameBuffer's, for a picture put into RDRAM when something looks at it there (glsm/fbcopy.h) */
+static void put_direct(const struct fbcopy *job, const uint8_t *pixels, uint32_t y0, uint32_t y1, uint8_t *dst)
+{
+   const uint32_t width = job->args[0], stride = (uint32_t)job->w * 4;
+   fb_readback_direct(pixels + (size_t)(job->h - y1) * stride, stride, width, y1 - y0, width,
+         job->args[1], job->args[2], dst + (size_t)y0 * job->row_bytes);
+}
+
+static void put_scaled(const struct fbcopy *job, const uint8_t *pixels, uint32_t y0, uint32_t y1, uint8_t *dst)
+{
+   const uint32_t width = job->args[0];
+   fb_readback_scaled(pixels, (uint32_t)job->w * 4, (uint32_t)job->h, 0, (int)y0, (int)width, (int)y1,
+         width, job->args[1], job->args[2], dst);
+}
+
+static void ondemand(struct fbcopy *job, bool scaled, uint32_t width, uint32_t height, int read_alpha, int size16)
+{
+   memset(job, 0, sizeof(*job));
+   job->rdram     = gfx_info.RDRAM;
+   job->address   = gDP.colorImage.address;
+   job->row_bytes = width * (size16 ? 2 : 4);
+   job->rows      = height;
+   job->put       = scaled ? put_scaled : put_direct;
+   job->args[0]   = width;
+   job->args[1]   = read_alpha;
+   job->args[2]   = size16;
+}
+
 void CopyFrameBuffer(void)
 {
    uint32_t height = 0;
@@ -979,7 +1008,18 @@ void CopyFrameBuffer(void)
       int32_t rw = (int32_t)width;
       int32_t rh = (int32_t)height;
       uint32_t stride;
-      const uint8_t *rows = grLfbReadRect(&rx, &ry, &rw, &rh, &stride);
+      struct fbcopy job;
+      const uint8_t *rows;
+
+      /* all of it is in the window? */
+      if (width <= 1024 && rx >= 0 && ry >= 0 && rx + rw <= (int32_t)settings.scr_res_x && ry + rh <= (int32_t)settings.scr_res_y)
+      {
+         ondemand(&job, false, width, height, settings.frame_buffer & fb_read_alpha, g_gdp.fb_size == G_IM_SIZ_16b);
+         grLfbReadOnDemand(&job);
+      }
+      rows = grLfbReadRect(&rx, &ry, &rw, &rh, &stride);
+      if (grLfbReadOnDemand(NULL))
+         return;
 
       if (rows)
          fb_readback_direct(rows, stride,
@@ -1019,11 +1059,21 @@ void CopyFrameBuffer(void)
          const uint32_t n64w = (uint32_t)(MAX(width, rdp.vi_width) + 0.5f);
          const uint32_t n64h = (uint32_t)(MAX(height, rdp.vi_height) + 0.5f);
          uint32_t stride;
-         const uint8_t *rows = (uint32_t)y_end <= n64h && (uint32_t)x_end <= n64w
+         struct fbcopy job;
+         const uint8_t *rows;
+
+         if (x_start == 0 && y_start == 0)
+         {
+            ondemand(&job, true, width, height, read_alpha, g_gdp.fb_size <= G_IM_SIZ_16b);
+            grLfbReadOnDemand(&job);
+         }
+         rows = (uint32_t)y_end <= n64h && (uint32_t)x_end <= n64w
             ? grLfbReadScaled((int32_t)rdp.offset_x, (int32_t)rdp.offset_y,
                   (int32_t)(settings.scr_res_x - rdp.offset_x*2.0f),
                   (int32_t)(settings.scr_res_y - rdp.offset_y*2.0f), n64w, n64h, &stride)
             : NULL;
+         if (grLfbReadOnDemand(NULL))
+            return;
          if (rows)
          {
             fb_readback_scaled(rows, stride, n64h, x_start, y_start, x_end, y_end,

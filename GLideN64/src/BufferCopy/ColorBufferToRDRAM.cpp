@@ -17,6 +17,7 @@
 #include <Graphics/ColorBufferReader.h>
 #include <DisplayWindow.h>
 #include "BlueNoiseTexture.h"
+#include <glsm/fbcopy.h>
 
 using namespace graphics;
 
@@ -39,7 +40,7 @@ void ColorBufferToRDRAM::destroy() {
 
 }
 
-bool ColorBufferToRDRAM::_prepareCopy(u32& _startAddress)
+bool ColorBufferToRDRAM::_prepareCopy(u32& _startAddress, bool * _onDemand)
 {
 	if (VI.width == 0)
 		return false;
@@ -112,6 +113,8 @@ bool ColorBufferToRDRAM::_prepareCopy(u32& _startAddress)
 		blitParams.readBuffer = readBuffer;
 		blitParams.drawBuffer = pBuffer->getColorFbFbo();
 		blitParams.mask = blitMask::COLOR_BUFFER;
+		if (_onDemand != nullptr && (*_onDemand = _copyOnDemand(blitParams)))
+			return true;
 		wnd.getDrawer().blitOrCopyTexturedRect(blitParams);
 
 		gfxContext.bindFramebuffer(bufferTarget::READ_FRAMEBUFFER, pBuffer->getColorFbFbo());
@@ -233,13 +236,85 @@ void ColorBufferToRDRAM::_copy(u32 _startAddress, u32 _endAddress, bool _sync)
 	gDP.changed |= CHANGED_SCISSOR;
 }
 
+void ColorBufferToRDRAM::_putRows(const fbcopy * _job, const u8 * _pixels, u32 _y0, u32 _y1, u8 * _dst)
+{
+	const u32 width = static_cast<u32>(_job->w);
+	const u32 * src = reinterpret_cast<const u32*>(_pixels) + _y0 * width;
+	const u32 idx = m_blueNoiseIdx;
+	m_blueNoiseIdx = _job->args[0];
+	for (u32 y = _y0; y < _y1; ++y, src += width) {
+		if (_job->args[1] == G_IM_SIZ_32b) {
+			u32 * dst = reinterpret_cast<u32*>(_dst) + y * width;
+			for (u32 x = 0; x < width; ++x) {
+				if (src[x] != 0)
+					dst[x] = _RGBAtoRGBA32(src[x], x, y);
+			}
+		} else {
+			u16 * dst = reinterpret_cast<u16*>(_dst);
+			for (u32 x = 0; x < width; ++x)
+				dst[(x + y * width) ^ 1] = _RGBAtoRGBA16(src[x], x, y);
+		}
+	}
+	m_blueNoiseIdx = idx;
+}
+
+void ColorBufferToRDRAM::_onDone(const fbcopy * _job)
+{
+	FrameBuffer * pBuffer = frameBufferList().findBuffer(_job->address);
+	if (pBuffer != nullptr && pBuffer->m_startAddress == _job->address) {
+		// The fills since then come after this, and they are what it is checked by.
+		const bool cleared = pBuffer->m_cleared;
+		pBuffer->copyRdram();
+		pBuffer->m_cleared = cleared;
+	}
+}
+
+bool ColorBufferToRDRAM::_copyOnDemand(const GraphicsDrawer::BlitOrCopyRectParams & _params)
+{
+	FrameBuffer * pBuffer = m_pCurFrameBuffer;
+	const FramebufferTextureFormats & format = gfxContext.getFramebufferTextureFormats();
+	if (pBuffer->isAuxiliary() || pBuffer->m_size < G_IM_SIZ_16b || gDP.m_subscreen ||
+		format.colorType != datatype::UNSIGNED_BYTE || format.colorFormat != colorFormat::RGBA)
+		return false;
+
+	fbcopy job = {};
+	job.w = static_cast<int>(pBuffer->m_width);
+	job.row_bytes = pBuffer->m_width << pBuffer->m_size >> 1;
+	job.rows = std::min((u32)VI_GetMaxBufferHeight(pBuffer->m_width),
+		cutHeight(pBuffer->m_startAddress, pBuffer->m_height, job.row_bytes));
+	job.h = static_cast<int>(job.rows);
+	if (job.rows > static_cast<u32>(_params.dstY1))
+		return false;
+	job.x = _params.srcX0;
+	job.y = _params.srcY0;
+	job.src_w = _params.srcX1 - _params.srcX0;
+	job.src_h = (_params.srcY1 - _params.srcY0) * job.rows / _params.dstY1;
+	job.smooth = _params.filter == textureParameters::FILTER_LINEAR;
+	job.rdram = RDRAM;
+	job.address = pBuffer->m_startAddress;
+	job.put = _putRows;
+	job.done = _onDone;
+	job.args[0] = m_blueNoiseIdx + 1;
+	job.args[1] = pBuffer->m_size;
+	gfxContext.bindFramebuffer(bufferTarget::READ_FRAMEBUFFER, _params.readBuffer);
+	if (!fbcopy_start(&job))
+		return false;
+
+	m_blueNoiseIdx++;
+	frameBufferList().setCurrentDrawBuffer();
+	pBuffer->m_copiedToRdram = true;
+	pBuffer->setCopiedOnDemand(job.row_bytes * job.rows);
+	gDP.changed |= CHANGED_SCISSOR;
+	return true;
+}
+
 void ColorBufferToRDRAM::copyToRDRAM(u32 _address, bool _sync)
 {
 	if (!isMemoryWritable(RDRAM + _address, gDP.colorImage.width << gDP.colorImage.size >> 1))
 		return;
-	if (!_prepareCopy(_address))
-		return;
-	if (config.frameBufferEmulation.copyToRDRAM == Config::CopyToRDRAM::ctDisable && config.frameBufferEmulation.fbInfoDisabled != 0)
+	const bool disabled = config.frameBufferEmulation.copyToRDRAM == Config::CopyToRDRAM::ctDisable && config.frameBufferEmulation.fbInfoDisabled != 0;
+	bool onDemand = false;
+	if (!_prepareCopy(_address, _sync || disabled ? nullptr : &onDemand) || disabled || onDemand)
 		return;
 
 	const u32 numBytes = (m_pCurFrameBuffer->m_width*m_pCurFrameBuffer->m_height) << m_pCurFrameBuffer->m_size >> 1;

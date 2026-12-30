@@ -40,6 +40,7 @@
 #include <glsm/glsmsym.h>
 #define GLQ_REAL
 #include <glsm/glq.h>
+#include <glsm/fbcopy.h>
 
 #include "api/m64p_frontend.h"
 #include "api/m64p_types.h"
@@ -2046,6 +2047,8 @@ static void context_destroy(void)
 {
     if(RDP_PLUGIN_IS_GL(current_rdp_type))
     {
+       fbcopy_finish();
+       fbcopy_reset(true);
        glsm_ctl(GLSM_CTL_STATE_CONTEXT_DESTROY, NULL);
     }
 #ifdef HAVE_PARALLEL_RDP

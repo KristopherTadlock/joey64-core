@@ -26,6 +26,7 @@
 #include <Graphics/Context.h>
 #include <Graphics/Parameters.h>
 #include <Graphics/ColorBufferReader.h>
+#include <glsm/fbcopy.h>
 #include "DisplayWindow.h"
 
 using namespace std;
@@ -246,6 +247,13 @@ void FrameBuffer::copyRdram()
 	memcpy(m_RdramCopy.data(), RDRAM + m_startAddress, dataSize);
 }
 
+void FrameBuffer::setCopiedOnDemand(u32 _bytes)
+{
+	m_cleared = false;
+	if (m_RdramCopy.empty())
+		m_RdramCopy.resize(_bytes);
+}
+
 void FrameBuffer::setDirty()
 {
 	m_cleared = false;
@@ -259,6 +267,9 @@ bool FrameBuffer::isValid(bool _forceCheck) const
 			return true; // Already checked
 		m_validityChecked = dwnd().getBuffersSwapCount();
 	}
+
+	if (fbcopy_pending(m_startAddress))
+		return true; // Nobody touched it.
 
 	const u32 * const pData = reinterpret_cast<const u32*>(RDRAM);
 
@@ -649,6 +660,7 @@ void FrameBufferList::init()
 }
 
 void FrameBufferList::destroy() {
+	fbcopy_reset(true);
 	gfxContext.bindFramebuffer(bufferTarget::FRAMEBUFFER, ObjectHandle::defaultFramebuffer);
 	m_list.clear();
 	m_pCurrent = nullptr;
@@ -1709,6 +1721,11 @@ void FrameBufferList::fillRDRAM(s32 ulx, s32 uly, s32 lrx, s32 lry)
 	u32 ci_width_in_dwords = gDP.colorImage.width >> (3 - gDP.colorImage.size);
 	ulx >>= (3 - gDP.colorImage.size);
 	lrx >>= (3 - gDP.colorImage.size);
+	if (ulx >= 0 && uly >= 0 && ulx <= lrx && uly <= lry &&
+		fbcopy_fill(gDP.colorImage.address, stride, ulx, uly, lrx, lry, gDP.fillColor.color)) {
+		m_pCurrent->setBufferClearParams(gDP.fillColor.color, ulx, uly, lrx, lry);
+		return;
+	}
 	u32 * dst = reinterpret_cast<u32*>(RDRAM + gDP.colorImage.address);
 	dst += static_cast<u32>(uly) * ci_width_in_dwords;
 	if (!isMemoryWritable(dst, lowerBound - gDP.colorImage.address))

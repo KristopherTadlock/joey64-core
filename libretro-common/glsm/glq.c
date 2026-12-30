@@ -36,6 +36,7 @@ static uint8_t *ring;
 static bool glq_on;                /* the emulator's thread is running: queue. Only changes while it's parked */
 static uint64_t head;              /* the writer's own */
 static struct command *adding;
+static volatile bool in_add;       /* between glq_add and glq_commit */
 static unsigned unpublished;
 
 static uint64_t published __attribute__((aligned(64)));
@@ -125,6 +126,7 @@ static void *glq_add(void (*run)(const void*), size_t bytes)
       head    += skip;
       at       = 0;
    }
+   in_add        = true;
    adding        = (struct command*)(ring + at);
    adding->run   = run;
    adding->bytes = need;
@@ -133,7 +135,8 @@ static void *glq_add(void (*run)(const void*), size_t bytes)
 
 static void glq_commit(void)
 {
-   head += adding->bytes;
+   head  += adding->bytes;
+   in_add = false;
    if (++unpublished >= 12)
       publish();
 }
@@ -179,6 +182,24 @@ static void glq_call(void (*run)(void*), void *args, const char *name)
          }
       }
    }
+}
+
+bool glq_working(void)
+{
+   return glq_on;
+}
+
+bool glq_ready(void)
+{
+   return !in_add;
+}
+
+void glq_wait(uint64_t until)
+{
+   if (!glq_on || __atomic_load_n(&carried_out, __ATOMIC_ACQUIRE) >= until)
+      return;
+   publish();
+   wait_for(until);
 }
 
 /* ---- the switch between the threads ---- */
@@ -787,6 +808,104 @@ void glq_glReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum fo
    publish();
    if (now.pack_buffer == 0)
       wait_for(head);
+}
+
+/* ---- pictures kept on the GPU ---- */
+
+struct s_picture { struct glq_picture *p; int w, h; };
+
+static void y_picture(void *args)
+{
+   const struct s_picture *a = (const struct s_picture*)args;
+   struct glq_picture *p     = a->p;
+   GLint texture, draw;
+   if (p->framebuffer)
+      glDeleteFramebuffers(1, &p->framebuffer);
+   if (p->texture)
+      glDeleteTextures(1, &p->texture);
+   p->framebuffer = p->texture = 0;
+   if (a->w == 0)
+      return;
+   glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+   glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+   glGenTextures(1, &p->texture);
+   glBindTexture(GL_TEXTURE_2D, p->texture);
+   glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, a->w, a->h);
+   glBindTexture(GL_TEXTURE_2D, texture);
+   glGenFramebuffers(1, &p->framebuffer);
+   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, p->framebuffer);
+   glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, p->texture, 0);
+   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw);
+}
+
+void glq_make_picture(struct glq_picture *p, int w, int h)
+{
+   struct s_picture a = { p, w, h };
+   if (glq_on)
+      glq_call(y_picture, &a, "a picture's texture");
+   else
+      y_picture(&a);
+}
+
+struct a_take { struct glq_picture *p; GLint x, y, src_w, src_h, w, h; bool smooth; };
+
+static void x_take(const void *args)
+{
+   const struct a_take *a  = (const struct a_take*)args;
+   const GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+   GLint draw;
+   glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+   if (scissor)
+      glDisable(GL_SCISSOR_TEST);
+   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, a->p->framebuffer);
+   glBlitFramebuffer(a->x, a->y, a->x + a->src_w, a->y + a->src_h, 0, 0, a->w, a->h,
+         GL_COLOR_BUFFER_BIT, a->smooth ? GL_LINEAR : GL_NEAREST);
+   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw);
+   if (scissor)
+      glEnable(GL_SCISSOR_TEST);
+}
+
+void glq_take_picture(struct glq_picture *p, int x, int y, int src_w, int src_h, int w, int h, bool smooth)
+{
+   const struct a_take args = { p, x, y, src_w, src_h, w, h, smooth };
+   if (!glq_on)
+   {
+      x_take(&args);
+      return;
+   }
+   *(struct a_take*)glq_add(x_take, sizeof(args)) = args;
+   glq_commit();
+   publish();
+}
+
+struct a_fetch { struct glq_picture *p; GLint w, row, rows; void *to; };
+
+static void x_fetch(const void *args)
+{
+   const struct a_fetch *a = (const struct a_fetch*)args;
+   GLint read, pack;
+   glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+   glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack);
+   glBindFramebuffer(GL_READ_FRAMEBUFFER, a->p->framebuffer);
+   if (pack)
+      glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+   glReadPixels(0, a->row, a->w, a->rows, GL_RGBA, GL_UNSIGNED_BYTE, a->to);
+   if (pack)
+      glBindBuffer(GL_PIXEL_PACK_BUFFER, pack);
+   glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
+}
+
+uint64_t glq_fetch_picture(struct glq_picture *p, int w, int row, int rows, void *to)
+{
+   const struct a_fetch args = { p, w, row, rows, to };
+   if (!glq_on)
+   {
+      x_fetch(&args);
+      return 0;
+   }
+   *(struct a_fetch*)glq_add(x_fetch, sizeof(args)) = args;
+   glq_commit();
+   return head;
 }
 
 /* ---- names: some are kept ready, so making an object waits only now and then ---- */

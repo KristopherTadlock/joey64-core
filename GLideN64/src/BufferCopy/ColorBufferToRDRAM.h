@@ -5,6 +5,7 @@
 #include <array>
 #include <vector>
 #include <Graphics/ObjectHandle.h>
+#include <GraphicsDrawer.h>
 
 namespace graphics {
 	class ColorBufferReader;
@@ -12,6 +13,8 @@ namespace graphics {
 
 struct CachedTexture;
 struct FrameBuffer;
+
+struct fbcopy;
 
 class ColorBufferToRDRAM
 {
@@ -36,9 +39,15 @@ private:
 		u32 raw;
 	};
 
-	bool _prepareCopy(u32& _startAddress);
+	// _onDemand: may be left to _copyOnDemand(), and whether it was
+	bool _prepareCopy(u32& _startAddress, bool * _onDemand = nullptr);
 
 	void _copy(u32 _startAddress, u32 _endAddress, bool _sync);
+
+	// The whole picture, put into RDRAM only when something looks at it there (glsm/fbcopy.h).
+	bool _copyOnDemand(const GraphicsDrawer::BlitOrCopyRectParams & _params);
+	static void _putRows(const fbcopy * _job, const u8 * _pixels, u32 _y0, u32 _y1, u8 * _dst);
+	static void _onDone(const fbcopy * _job);
 
 	// Convert pixel from video memory to N64 buffer format.
 	static u8 _RGBAtoR8(u8 _c, u32 x, u32 y);

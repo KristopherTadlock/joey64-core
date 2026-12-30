@@ -222,6 +222,12 @@ const uint8_t *grLfbReadRect(int32_t *x, int32_t *y, int32_t *w, int32_t *h, uin
 /* GL with framebuffer blits: the scaled read below can be used; made at
  * load. */
 int grLfbReadScaledInit(void);
+/* From grLfbReadOnDemand(job) to grLfbReadOnDemand(NULL) the two reads may
+ * hand the picture to fbcopy_start (glsm/fbcopy.h) instead, with job's place
+ * in RDRAM. The second call says if one did: the rows it returned are then
+ * not the picture. */
+struct fbcopy;
+bool grLfbReadOnDemand(const struct fbcopy *job);
 /* The window's rect (x, y, w, h), top row first in window terms, scaled
  * on the GPU to dw x dh and read back as RGBA8 rows *stride bytes apart,
  * the bottom row first: dw x dh pixels read instead of the window's.

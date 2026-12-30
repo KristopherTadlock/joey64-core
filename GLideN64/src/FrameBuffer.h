@@ -30,6 +30,8 @@ struct FrameBuffer
 	CachedTexture * getTextureBG();
 	void setBufferClearParams(u32 _fillcolor, s32 _ulx, s32 _uly, s32 _lrx, s32 _lry);
 	void copyRdram();
+	// The picture is on its way to RDRAM (glsm/fbcopy.h); copyRdram() is called when it gets there.
+	void setCopiedOnDemand(u32 _bytes);
 	void setDirty();
 	bool isValid(bool _forceCheck) const;
 	bool isAuxiliary() const;

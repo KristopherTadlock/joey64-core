@@ -258,7 +258,8 @@ SOURCES_C += $(LIBRETRO_DIR)/libretro.c \
 	$(LIBRETRO_COMM_DIR)/compat/fopen_utf8.c \
 	$(ROOT_DIR)/custom/mupen64plus-core/api/vidext_libretro.c \
 	$(LIBRETRO_COMM_DIR)/glsm/glsm.c \
-	$(LIBRETRO_COMM_DIR)/glsm/glq.c
+	$(LIBRETRO_COMM_DIR)/glsm/glq.c \
+	$(LIBRETRO_COMM_DIR)/glsm/fbcopy.c
 
 
 SOURCES_CXX   += \

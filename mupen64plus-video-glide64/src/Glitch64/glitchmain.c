@@ -30,6 +30,7 @@
 #include "glitch64_vk.h"
 #include "../Glide64/rdp.h"
 #include "libretro_private.h"
+#include <glsm/fbcopy.h>
 
 #include <gfx/gl_capabilities.h>
 
@@ -127,6 +128,7 @@ void grSstWinClose(void)
    lfb_fbo = lfb_rbo = 0;
 #endif
 
+   fbcopy_reset(true);
    free_geometry();
    free_combiners();
    free_textures();
@@ -134,6 +136,18 @@ void grSstWinClose(void)
 }
 
 // frame buffer
+
+/* the picture's place in RDRAM, for a read that needn't be waited for */
+static const struct fbcopy *lfb_ondemand;
+static bool lfb_started;
+
+bool grLfbReadOnDemand(const struct fbcopy *job)
+{
+   const bool started = lfb_started;
+   lfb_ondemand = job;
+   lfb_started  = false;
+   return started;
+}
 
 int grLfbReadScaledInit(void)
 {
@@ -185,6 +199,23 @@ const uint8_t *grLfbReadScaled(int32_t x, int32_t y, int32_t w, int32_t h,
       return NULL;
    /* the window's rect, rows bottom up, to dw x dh: each pixel the
     * window's at its centre */
+   if (lfb_ondemand)
+   {
+      struct fbcopy job = *lfb_ondemand;
+      job.x     = x;
+      job.y     = height - (y + h);
+      job.src_w = w;
+      job.src_h = h;
+      job.w     = (int)dw;
+      job.h     = (int)dh;
+      job.bottom_first = true;
+      if (fbcopy_start(&job))
+      {
+         *stride     = dw * 4;
+         lfb_started = true;
+         return buf;
+      }
+   }
    scissor = glIsEnabled(GL_SCISSOR_TEST);
    if (scissor)
       glDisable(GL_SCISSOR_TEST);
@@ -219,6 +250,20 @@ const uint8_t *grLfbReadRect(int32_t *x, int32_t *y, int32_t *w, int32_t *h, uin
    *h = y1 - y0;
    *stride = (uint32_t)*w * 4;
    GLITCH64_VK_RETURN(vk_grLfbReadRect(x0, y0, *w, *h));
+   if (lfb_ondemand)
+   {
+      struct fbcopy job = *lfb_ondemand;
+      job.x = x0;
+      job.y = height - y1;
+      job.src_w = job.w = *w;
+      job.src_h = job.h = *h;
+      job.bottom_first = true;
+      if (fbcopy_start(&job))
+      {
+         lfb_started = true;
+         return buf;
+      }
+   }
    glReadPixels(x0, height - y1, *w, *h, GL_RGBA, GL_UNSIGNED_BYTE, buf);
    return buf;
 }
