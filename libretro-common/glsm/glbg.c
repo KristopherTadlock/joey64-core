@@ -83,7 +83,46 @@ static void dump(const struct glbg_job *job)
    free(vertex);
 }
 
-static void make(struct glbg_job *job)
+/* A thread's own vertex shaders. Mesa leaves a shader that its cache knows uncompiled until a link needs it, and two
+ * threads that link with the same one then compile it at once: that hangs, or ends in a crash. */
+struct vertex_shader
+{
+   struct vertex_shader *next;
+   GLuint shader;
+   char source[];
+};
+
+static GLuint own_vertex_shader(struct vertex_shader **mine, GLuint shader)
+{
+   struct vertex_shader *v, *at;
+   const GLchar *source;
+   GLint length = 0;
+   glGetShaderiv(shader, GL_SHADER_SOURCE_LENGTH, &length);
+   v = (struct vertex_shader*)calloc(1, sizeof(*v) + (length > 0 ? length : 0) + 1);
+   if (!v || length <= 0)
+   {
+      free(v);
+      return shader;
+   }
+   glGetShaderSource(shader, length, NULL, v->source);
+   for (at = *mine; at; at = at->next)
+   {
+      if (strcmp(at->source, v->source) == 0)
+      {
+         free(v);
+         return at->shader;
+      }
+   }
+   source    = v->source;
+   v->shader = glCreateShader(GL_VERTEX_SHADER);
+   glShaderSource(v->shader, 1, &source, NULL);
+   glCompileShader(v->shader);
+   v->next   = *mine;
+   *mine     = v;
+   return v->shader;
+}
+
+static void make(struct glbg_job *job, struct vertex_shader **mine)
 {
    const GLchar *source;
    GLint linked = GL_FALSE;
@@ -98,7 +137,7 @@ static void make(struct glbg_job *job)
    job->program = glCreateProgram();
    for (i = 0; i < job->binds; i++)
       glBindAttribLocation(job->program, job->indices[i], job->names[i]);
-   glAttachShader(job->program, job->vertex_shader);
+   glAttachShader(job->program, own_vertex_shader(mine, job->vertex_shader));
    glAttachShader(job->program, shader);
    glLinkProgram(job->program);
    glDeleteShader(shader);
@@ -123,6 +162,7 @@ static struct glbg_job **next_for(size_t number)
 static void *work(void *argument)
 {
    const size_t number = (size_t)argument;
+   struct vertex_shader *mine = NULL, *v;
 #if defined(__GLIBC__) || defined(__ANDROID__)
    pthread_setname_np(pthread_self(), "gl-programs");
 #endif
@@ -146,7 +186,7 @@ static void *work(void *argument)
       {
          pthread_mutex_unlock(&mutex);
          if (works)
-            make(job);
+            make(job, &mine);
          pthread_mutex_lock(&mutex);
       }
       if (job->dropped)
@@ -162,6 +202,12 @@ static void *work(void *argument)
       }
    }
    pthread_mutex_unlock(&mutex);
+   while ((v = mine))
+   {
+      mine = v->next;
+      glDeleteShader(v->shader);
+      free(v);
+   }
    make_current(display, NULL, NULL, NULL);
    return NULL;
 }
