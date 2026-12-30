@@ -61,8 +61,56 @@ unsigned char *filter(unsigned char *source, int width, int height, int *width2,
  * respecifies the slot's texture, nothing is made or deleted mid-game */
 static GLuint tex_names[GLITCH64_TEX_SLOTS];
 
+/* A unit's texture and how it is sampled: @want is what the triangles to
+ * come are drawn with, @drawn what GL was given for those in the batch. They
+ * are compared where the next triangles come (grBatchTriangles), so a state
+ * set and set back, or set again as it was, costs no GL call and does not
+ * end the batch. */
+typedef struct { uint32_t slot; int32_t min, mag, s, t; } tex_unit;
+#define NO_SLOT 0xFFFFFFFFu
+static tex_unit want[2], drawn[2];
+/* a texture's sampling as GL has it (0: not known) */
+static struct { int32_t min, mag, s, t; } tex_sampled[GLITCH64_TEX_SLOTS];
+
+void g64_textures_lost(void)
+{
+   drawn[0].slot = drawn[1].slot = NO_SLOT;
+}
+
+int g64_textures_changed(void)
+{
+   return memcmp(want, drawn, sizeof(want)) != 0;
+}
+
+/* the batch is drawn (glitch64_flush) before this */
+void g64_textures_apply(void)
+{
+   int i;
+   for (i = 0; i < 2; i++)
+   {
+      const tex_unit *w = &want[i];
+      if (w->slot >= GLITCH64_TEX_SLOTS || !memcmp(w, &drawn[i], sizeof(*w)))
+         continue;
+      glActiveTexture(GL_TEXTURE0 + i);
+      if (w->slot != drawn[i].slot)
+         glBindTexture(GL_TEXTURE_2D, tex_names[w->slot]);
+#define SAMPLED(field, name) \
+      if (tex_sampled[w->slot].field != w->field) \
+         glTexParameteri(GL_TEXTURE_2D, name, tex_sampled[w->slot].field = w->field)
+      SAMPLED(min, GL_TEXTURE_MIN_FILTER);
+      SAMPLED(mag, GL_TEXTURE_MAG_FILTER);
+      SAMPLED(s, GL_TEXTURE_WRAP_S);
+      SAMPLED(t, GL_TEXTURE_WRAP_T);
+#undef SAMPLED
+      drawn[i] = *w;
+   }
+}
+
 void init_textures(void)
 {
+   memset(tex_sampled, 0, sizeof(tex_sampled));
+   want[0].slot = want[1].slot = NO_SLOT;
+   g64_textures_lost();
    glGenTextures(GLITCH64_TEX_SLOTS, tex_names);
 }
 
@@ -275,14 +323,18 @@ void grTexSource( int32_t tmu,
       int do_download)
 {
    GLITCH64_VK(vk_grTexSource(tmu, slot, info, do_download));
-   glitch64_flush();
    int width, height;
    int gltexfmt, glpixfmt, glpackfmt;
    unsigned index = (tmu == GR_TMU1) ? 0 : 1;
 
-   glActiveTexture((tmu == GR_TMU1) ? GL_TEXTURE0 : GL_TEXTURE1);
    if (!do_download)
       goto grtexsource;
+
+   /* new texels under a batch that reads the old ones: draw it first */
+   if (slot == drawn[0].slot || slot == drawn[1].slot)
+      glitch64_flush();
+   glActiveTexture(GL_TEXTURE0 + index);
+   drawn[index].slot = NO_SLOT;
 
    width = info->width;
    height = info->height;
@@ -302,12 +354,11 @@ grtexsource:
    tex_width[index] = info->width >= info->height ? 256 : 256 * info->width / info->height;
    tex_height[index] = info->height >= info->width ? 256 : 256 * info->height / info->width;
 
-   if (!do_download)
-      glBindTexture(GL_TEXTURE_2D, slot < GLITCH64_TEX_SLOTS ? tex_names[slot] : 0);
-   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min_filter[index]);
-   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag_filter[index]);
-   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_s[index]);
-   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_t[index]);
+   want[index].slot = slot;
+   want[index].min  = min_filter[index];
+   want[index].mag  = mag_filter[index];
+   want[index].s    = wrap_s[index];
+   want[index].t    = wrap_t[index];
    tex_exactWidth[index] = info->width;
    tex_exactHeight[index] = info->height;
    /* the sizes are uniforms: update them for the next draw */
@@ -324,27 +375,17 @@ void grTexFilterClampMode(
       )
 {
    GLITCH64_VK(vk_grTexFilterClampMode(tmu, s_clampmode, t_clampmode, minfilter_mode, magfilter_mode));
-   glitch64_flush();
-   unsigned active_texindex = GL_TEXTURE1;
-   unsigned index = 1;
-
-   if (tmu == GR_TMU1)
-   {
-      index = 0;
-      active_texindex = GL_TEXTURE0;
-   }
-
-   glActiveTexture(active_texindex);
+   const unsigned index = (tmu == GR_TMU1) ? 0 : 1;
 
    wrap_s[index] = s_clampmode;
    wrap_t[index] = t_clampmode;
    min_filter[index] = (minfilter_mode == GR_TEXTUREFILTER_POINT_SAMPLED) ? GL_NEAREST : GL_LINEAR;
    mag_filter[index] = (magfilter_mode == GR_TEXTUREFILTER_POINT_SAMPLED) ? GL_NEAREST : GL_LINEAR;
 
-   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_s[index]);
-   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_t[index]);
-   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min_filter[index]);
-   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag_filter[index]);
+   want[index].min = min_filter[index];
+   want[index].mag = mag_filter[index];
+   want[index].s   = wrap_s[index];
+   want[index].t   = wrap_t[index];
 
 #ifdef DISABLE_3POINT
    three_point_filter[index] =false;

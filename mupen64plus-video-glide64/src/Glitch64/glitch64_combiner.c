@@ -132,7 +132,6 @@ static GLuint vertex_shader_object;
 GLuint program_object_default;
 
 static void init_depth_shader(void);
-static void n64_upload(const shader_program_key *prog);
 
 /* Joey64: OpenGL ES 3 has derivatives, fragment depth and arrays indexed by
  * a uniform in the language, so its shaders are written in it. */
@@ -954,34 +953,111 @@ void init_combiner(void)
    combiner_cache_load();
 }
 
-static void n64_upload(const shader_program_key *prog)
+/* A program's uniforms as compile_shader sets them */
+typedef struct
 {
-   glUniform4fv(prog->n64Prim_location, 1, n64_values[0]);
-   glUniform4fv(prog->n64Env_location, 1, n64_values[1]);
-   glUniform4fv(prog->n64Const_location, 1, n64_values[2]);
-   glUniform4fv(prog->n64Level_location, 1, n64_values[3]);
-   glUniform3fv(prog->n64KeyCenter_location, 1, n64_key_values[0]);
-   glUniform3fv(prog->n64KeyScale_location, 1, n64_key_values[1]);
-   glUniform4fv(prog->n64Convert_location, 1, n64_convert);
-   glUniform3f(prog->fogColor_location, g_gdp.fog_color.r / 255.0f, g_gdp.fog_color.g / 255.0f,
-         g_gdp.fog_color.b / 255.0f);
-   glUniform1f(prog->fogAlpha_location, g_gdp.fog_color.a / 255.0f);
-   glUniform3f(prog->n64Blend_location, g_gdp.blend_color.r / 255.0f, g_gdp.blend_color.g / 255.0f,
-         g_gdp.blend_color.b / 255.0f);
+   float offset[4], sizes[4], exact[4], alpha_ref[4];
+   float n64[4][4], key[2][4], convert[4], fog[4], blend[4];
+} program_uniforms;
+
+static void uniforms_now(program_uniforms *u)
+{
+   memset(u, 0, sizeof(*u));
+   u->offset[0] = (float)width / 2.f;
+   u->offset[1] = (float)height / 2.f;
+   u->offset[2] = 1.0f;
+   u->sizes[0] = (float)tex_width[0]; u->sizes[1] = (float)tex_height[0];
+   u->sizes[2] = (float)tex_width[1]; u->sizes[3] = (float)tex_height[1];
+   u->exact[0] = (float)tex_exactWidth[0]; u->exact[1] = (float)tex_exactHeight[0];
+   u->exact[2] = (float)tex_exactWidth[1]; u->exact[3] = (float)tex_exactHeight[1];
+   u->alpha_ref[0] = ALPHA_REF;
+   memcpy(u->n64, n64_values, sizeof(u->n64));
+   memcpy(u->key[0], n64_key_values[0], sizeof(n64_key_values[0]));
+   memcpy(u->key[1], n64_key_values[1], sizeof(n64_key_values[1]));
+   memcpy(u->convert, n64_convert, sizeof(u->convert));
+   u->fog[0] = g_gdp.fog_color.r / 255.0f;
+   u->fog[1] = g_gdp.fog_color.g / 255.0f;
+   u->fog[2] = g_gdp.fog_color.b / 255.0f;
+   u->fog[3] = g_gdp.fog_color.a / 255.0f;
+   u->blend[0] = g_gdp.blend_color.r / 255.0f;
+   u->blend[1] = g_gdp.blend_color.g / 255.0f;
+   u->blend[2] = g_gdp.blend_color.b / 255.0f;
 }
+
+/* what each program has, by its place in the list (the last the shared
+ * program's); a new program has none */
+static struct { GLuint program; program_uniforms u; } *program_has;
+static int program_has_room;
+/* what the batch is drawn with */
+static program_uniforms batch_uniforms;
+static uint32_t batch_key[GLITCH64_N64_KEY_WORDS];
+static int batch_options[3];
+static int batch_known;
 
 static void update_uniforms(const shader_program_key *prog)
 {
-   glUniform1i(prog->texture0_location, 0);
-   glUniform1i(prog->texture1_location, 1);
-   glUniform3f(prog->vertexOffset_location, (GLfloat)width / 2.f, (GLfloat)height / 2.f, 1.0f);
-   glUniform4f(prog->textureSizes_location,
-         (float)tex_width[0], (float)tex_height[0], (float)tex_width[1], (float)tex_height[1]);
-   glUniform4f(prog->exactSizes_location,
-         (float)tex_exactWidth[0], (float)tex_exactHeight[0],
-         (float)tex_exactWidth[1], (float)tex_exactHeight[1]);
-   glUniform1f(prog->alphaRef_location, ALPHA_REF);
-   n64_upload(prog);
+   const int shared = prog == &uber_program;
+   const int place = shared ? 0 : prog->index + 1;
+   program_uniforms now, *has;
+   int all;
+
+   if (place >= program_has_room)
+   {
+      const int room = place + 64;
+      void *p = realloc(program_has, room * sizeof(*program_has));
+      if (!p)
+         return;
+      program_has = p;
+      memset(program_has + program_has_room, 0, (room - program_has_room) * sizeof(*program_has));
+      program_has_room = room;
+   }
+   uniforms_now(&now);
+   has = &program_has[place].u;
+   all = program_has[place].program != prog->program_object;
+   if (all)
+   {
+      program_has[place].program = prog->program_object;
+      glUniform1i(prog->texture0_location, 0);
+      glUniform1i(prog->texture1_location, 1);
+   }
+#define CHANGED(f) (all || memcmp(now.f, has->f, sizeof(now.f)))
+   if (CHANGED(offset))    glUniform3fv(prog->vertexOffset_location, 1, now.offset);
+   if (CHANGED(sizes))     glUniform4fv(prog->textureSizes_location, 1, now.sizes);
+   if (CHANGED(exact))     glUniform4fv(prog->exactSizes_location, 1, now.exact);
+   if (CHANGED(alpha_ref)) glUniform1f(prog->alphaRef_location, now.alpha_ref[0]);
+   if (CHANGED(n64[0]))    glUniform4fv(prog->n64Prim_location, 1, now.n64[0]);
+   if (CHANGED(n64[1]))    glUniform4fv(prog->n64Env_location, 1, now.n64[1]);
+   if (CHANGED(n64[2]))    glUniform4fv(prog->n64Const_location, 1, now.n64[2]);
+   if (CHANGED(n64[3]))    glUniform4fv(prog->n64Level_location, 1, now.n64[3]);
+   if (CHANGED(key[0]))    glUniform3fv(prog->n64KeyCenter_location, 1, now.key[0]);
+   if (CHANGED(key[1]))    glUniform3fv(prog->n64KeyScale_location, 1, now.key[1]);
+   if (CHANGED(convert))   glUniform4fv(prog->n64Convert_location, 1, now.convert);
+   if (CHANGED(fog))
+   {
+      glUniform3fv(prog->fogColor_location, 1, now.fog);
+      glUniform1f(prog->fogAlpha_location, now.fog[3]);
+   }
+   if (CHANGED(blend))     glUniform3fv(prog->n64Blend_location, 1, now.blend);
+#undef CHANGED
+   *has = now;
+   batch_uniforms = now;
+   memcpy(batch_key, n64_key, sizeof(batch_key));
+   batch_options[0] = dither_enabled;
+   batch_options[1] = three_point_filter[0];
+   batch_options[2] = three_point_filter[1];
+   batch_known = 1;
+}
+
+/* need_to_compile says something was set; whether the next triangles are
+ * drawn otherwise than those in the batch */
+int g64_program_changed(void)
+{
+   program_uniforms now;
+   if (!batch_known || memcmp(batch_key, n64_key, sizeof(batch_key)) || batch_options[0] != dither_enabled
+         || batch_options[1] != three_point_filter[0] || batch_options[2] != three_point_filter[1])
+      return 1;
+   uniforms_now(&now);
+   return memcmp(&now, &batch_uniforms, sizeof(now)) != 0;
 }
 
 #ifndef GL_COMPLETION_STATUS_KHR
@@ -1150,6 +1226,10 @@ void free_combiners(void)
    shader_programs_capacity = 0;
    current_shader  = NULL;
    fragment_shader = NULL;
+   free(program_has);
+   program_has = NULL;
+   program_has_room = 0;
+   batch_known = 0;
    if (uber_program.program_object && glIsProgram(uber_program.program_object))
       glDeleteProgram(uber_program.program_object);
    uber_program.program_object = 0;
@@ -1284,7 +1364,6 @@ void grN64Combine(const glitch64_n64_combiner *c)
    glitch64_n64_key(&m, key);
    if (memcmp(key, n64_key, sizeof(key)))
    {
-      glitch64_flush();
       memcpy(n64_key, key, sizeof(key));
       need_to_compile = 1;
    }
@@ -1304,7 +1383,6 @@ void grN64Constants(const float prim[4], const float env[4], const float consts[
          && n64_fog_rgba == g_gdp.fog_color.total
          && n64_blend_rgba == g_gdp.blend_color.total)
       return;
-   glitch64_flush();
    n64_fog_rgba = g_gdp.fog_color.total;
    n64_blend_rgba = g_gdp.blend_color.total;
    memcpy(n64_values[0], prim, sizeof(n64_values[0]));
@@ -1314,8 +1392,7 @@ void grN64Constants(const float prim[4], const float env[4], const float consts[
    memcpy(n64_key_values[0], key_center, sizeof(n64_key_values[0]));
    memcpy(n64_key_values[1], key_scale, sizeof(n64_key_values[1]));
    memcpy(n64_convert, convert, sizeof(n64_convert));
-   if (!need_to_compile && current_shader)
-      n64_upload(current_shader);
+   need_to_compile = 1;
 }
 
 /* the alpha test's reference is a uniform: a change sends it up again
@@ -1325,7 +1402,6 @@ void grAlphaTestReferenceValue(uint8_t value)
    GLITCH64_VK(vk_grAlphaTestReferenceValue(value));
    if (alpha_ref != value)
    {
-      glitch64_flush();
       alpha_ref = value;
       need_to_compile = 1;
    }
@@ -1338,7 +1414,6 @@ void grAlphaTestFunction( int32_t function, uint8_t value, int set_alpha_ref)
    const int ref = (set_alpha_ref) ? value : alpha_ref;
    if (alpha_func == function && alpha_test == test && alpha_ref == ref)
       return;
-   glitch64_flush();
    alpha_func = function;
    alpha_test = test;
    alpha_ref = ref;
@@ -1351,7 +1426,6 @@ void grStippleMode( int32_t mode )
    const int dither = mode != GR_STIPPLE_DISABLE;
    if (dither == dither_enabled)
       return;
-   glitch64_flush();
    dither_enabled = dither;
    need_to_compile = 1;
 }

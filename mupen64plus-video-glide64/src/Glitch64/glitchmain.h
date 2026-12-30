@@ -105,6 +105,12 @@ extern int tex_width[2], tex_height[2];
 extern int tex_exactWidth[2], tex_exactHeight[2];
 extern int culling_mode;
 extern int need_to_compile;
+/* the program, its uniforms and the textures against what the batch has */
+int g64_program_changed(void);
+int g64_textures_changed(void);
+void g64_textures_apply(void);
+/* GL's texture bindings were changed by something else */
+void g64_textures_lost(void);
 extern int three_point_filter[2];
 
 extern int bgra8888_support;

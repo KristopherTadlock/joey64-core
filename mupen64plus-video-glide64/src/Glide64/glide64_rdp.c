@@ -1,4 +1,5 @@
 #include "../../g64_port.h"
+#include "crc.h"
 /*
 * Glide64 - Glide video plugin for Nintendo 64 emulators.
 * Copyright (c) 2002  Dave2001
@@ -1220,8 +1221,8 @@ void load_palette (uint32_t addr, uint16_t start, uint16_t count)
    if (end == start) // it can be if count < 16
       end = start + 1;
    for (p = start; p < end; p++)
-      rdp.pal_8_crc[p] = encoding_crc32( 0xFFFFFFFF, (const uint8_t*)&rdp.pal_8[(p << 4)], 32 );
-   gDP.paletteCRC256   = encoding_crc32( 0xFFFFFFFF, (const uint8_t*)rdp.pal_8_crc, 64 );
+      rdp.pal_8_crc[p] = g64_crc32( 0xFFFFFFFF, (const uint8_t*)&rdp.pal_8[(p << 4)], 32 );
+   gDP.paletteCRC256   = g64_crc32( 0xFFFFFFFF, (const uint8_t*)rdp.pal_8_crc, 64 );
 }
 
 static void rdp_loadtlut(uint32_t w0, uint32_t w1)

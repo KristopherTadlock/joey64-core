@@ -1,4 +1,5 @@
 #include "../../g64_port.h"
+#include "crc.h"
 /*
 * Glide64 - Glide video plugin for Nintendo 64 emulators.
 * Copyright (c) 2002  Dave2001
@@ -194,11 +195,11 @@ static uint32_t textureCRC(uint32_t crc, uint8_t *addr, int width, int height, i
     * multiply path where row by row they were not (the CRC of the run is
     * that of its rows in turn) */
    if (line == 0)
-      return encoding_crc32(crc, addr, len * (size_t)height);
+      return g64_crc32(crc, addr, len * (size_t)height);
 
    while (height--)
    {
-      crc = encoding_crc32(crc, addr, len);
+      crc = g64_crc32(crc, addr, len);
       addr += len + line;
    }
 

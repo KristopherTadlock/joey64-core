@@ -81,6 +81,8 @@ void g64_present(void)
    const GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
 
    vbo_disable();
+   /* the frontend draws between this frame and the next, with textures of its own */
+   g64_textures_lost();
    if (!g64_fbo)
       return;
    /* a blit is cut by the scissor, not by the masks' depth */

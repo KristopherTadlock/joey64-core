@@ -313,6 +313,7 @@ void grLfbWriteRegion(uint32_t dst_x, uint32_t dst_y,
       }
 
       /* default_texture is only a name until here: give it the image */
+      g64_textures_lost();
       glBindTexture(GL_TEXTURE_2D, default_texture);
       glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, src_width, src_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, buf);
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -398,6 +399,7 @@ void grDepthImageWrite(const void *words, uint32_t w, uint32_t h,
 
    /* the words as they lie in RDRAM, two bytes a texel: no conversion */
    glActiveTexture(GL_TEXTURE0);
+   g64_textures_lost();
    glBindTexture(GL_TEXTURE_2D, depth_image_texture);
    glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
    if (w != depth_image_w || h != depth_image_h)

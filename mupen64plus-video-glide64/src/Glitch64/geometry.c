@@ -277,8 +277,17 @@ grVertex *grBatchTriangles(uint32_t tris)
    GLITCH64_VK_RETURN(vk_grBatchTriangles(tris));
    if (need_to_compile)
    {
+      if (g64_program_changed())
+      {
+         glitch64_flush();
+         compile_shader();
+      }
+      need_to_compile = 0;
+   }
+   if (g64_textures_changed())
+   {
       glitch64_flush();
-      compile_shader();
+      g64_textures_apply();
    }
 
    vbo_enable();
