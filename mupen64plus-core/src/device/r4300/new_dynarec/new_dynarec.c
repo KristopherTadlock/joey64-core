@@ -13221,8 +13221,13 @@ static int new_recompile_block_once(int addr)
       assert(using_tlb);
       assert(g_dev.r4300.new_dynarec_hot_state.memory_map[i]!=-1);
       j=(((uintptr_t)i<<12)+(uintptr_t)(g_dev.r4300.new_dynarec_hot_state.memory_map[i]<<2)-(uintptr_t)g_dev.rdram.dram+(uintptr_t)0x80000000)>>12;
-      g_dev.r4300.cached_interp.invalid_code[j]=0;
-      g_dev.r4300.new_dynarec_hot_state.memory_map[j]|=WRITE_PROTECT;
+      /* Joey64 (2026-12-30, GoldenEye, SIGSEGV here before the first picture): GoldenEye's 0x7F000000 pages lie in the
+       * cartridge ROM (see TLBWI's hack above), so j counted from RDRAM is any number: by where malloc put the ROM it
+       * wrote outside the tables, or over another page's entry. The ROM is never written, so only RDRAM pages get it. */
+      if((unsigned int)j>=0x80000&&(unsigned int)j<0x80800) {
+        g_dev.r4300.cached_interp.invalid_code[j]=0;
+        g_dev.r4300.new_dynarec_hot_state.memory_map[j]|=WRITE_PROTECT;
+      }
       //DebugMessage(M64MSG_VERBOSE, "write protect physical page: %x (virtual %x)",j<<12,start);
     }
   }
